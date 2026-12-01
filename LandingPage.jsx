@@ -1100,7 +1100,9 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             </button>
           )}
 
-          {currentUser && (
+          {/* Show the customer account shortcut only inside the signed-in chat,
+              never on the public landing or login screens. */}
+          {mode === "chat" && currentUser?.id && (
             <button
               style={actionButton}
               onClick={() => changeMode("account")}
