@@ -900,14 +900,13 @@ async function askNelaAI(
       }
     );
 
-    if (!response.ok) {
-      throw new Error(
-        "AI server error"
-      );
-    }
+    const data = await response.json().catch(() => ({}));
 
-    const data =
-      await response.json();
+    if (!response.ok) {
+      const detail = data?.error || data?.message || `HTTP ${response.status}`;
+      console.error("NELA backend response:", response.status, data);
+      throw new Error(`NELA backend error (${response.status}): ${detail}`);
+    }
 
     return (
       data?.answer ||
