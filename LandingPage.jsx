@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./LandingPage.css";
 import { NELA_LOGO_DATA, NELA_MARK_DATA } from "./NelaLogo";
 import defaultBusinessData from "./businessData";
@@ -276,6 +276,10 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   const [showBookingPicker, setShowBookingPicker] = useState(false);
   const [selectedBookingDate, setSelectedBookingDate] = useState("");
   const [selectedBookingTime, setSelectedBookingTime] = useState("");
+  const [bookingMonth, setBookingMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const chatMessagesRef = useRef(null);
+  const chatInputRef = useRef(null);
+  const stickToChatBottom = useRef(true);
 
   const [clientMemory, setClientMemory] = useState({});
   const [appointments, setAppointments] = useState([]);
@@ -336,6 +340,21 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
         {}
     );
     setChatMessages([]);
+  }, []);
+
+  useEffect(() => {
+    const container = chatMessagesRef.current;
+    if (!container || !stickToChatBottom.current) return;
+    const frame = window.requestAnimationFrame(() => { container.scrollTop = container.scrollHeight; });
+    return () => window.cancelAnimationFrame(frame);
+  }, [chatMessages, chatLoading, showBookingPicker]);
+
+  useEffect(() => {
+    const container = chatMessagesRef.current;
+    if (!container) return;
+    const onScroll = () => { stickToChatBottom.current = container.scrollHeight - container.scrollTop - container.clientHeight < 70; };
+    container.addEventListener("scroll", onScroll, { passive: true });
+    return () => container.removeEventListener("scroll", onScroll);
   }, []);
 
   /* =======================================================
@@ -894,7 +913,20 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     return slots;
   };
 
-  const availableCalendarDays = Array.from({ length: 30 }, (_, i) => { const date = new Date(); date.setHours(12,0,0,0); date.setDate(date.getDate()+i); return { date, key: date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0"), slots: getOpenSlotsForDate(date) }; }).filter((day) => day.slots.length > 0);
+  const bookingWindowStart = new Date();
+  bookingWindowStart.setHours(0,0,0,0);
+  const bookingWindowEnd = new Date(bookingWindowStart);
+  bookingWindowEnd.setMonth(bookingWindowEnd.getMonth()+12);
+  const availableCalendarDays = Array.from({length:Math.ceil((bookingWindowEnd-bookingWindowStart)/86400000)},(_,i)=>{
+    const date=new Date(bookingWindowStart); date.setDate(date.getDate()+i);
+    const key=date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
+    return {date,key,slots:getOpenSlotsForDate(date)};
+  }).filter(day=>day.slots.length>0);
+  const monthDays=availableCalendarDays.filter(day=>day.date.getFullYear()===bookingMonth.getFullYear()&&day.date.getMonth()===bookingMonth.getMonth());
+  const firstWeekdayOffset=(new Date(bookingMonth.getFullYear(),bookingMonth.getMonth(),1).getDay()+6)%7;
+  const daysInBookingMonth=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth()+1,0).getDate();
+  const canGoPreviousMonth=bookingMonth>new Date(bookingWindowStart.getFullYear(),bookingWindowStart.getMonth(),1);
+  const canGoNextMonth=bookingMonth<new Date(bookingWindowEnd.getFullYear(),bookingWindowEnd.getMonth(),1);
 
   const continueWithBookingTime = () => {
     if (!selectedBookingDate || !selectedBookingTime) return;
@@ -912,6 +944,11 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
     setChatInput("");
     setError("");
+    stickToChatBottom.current = true;
+    if (/\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text)) {
+      setShowBookingPicker(true); setSelectedBookingDate(""); setSelectedBookingTime("");
+      setBookingMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));
+    }
 
     const userMessage = {
       id: createId(),
@@ -1011,6 +1048,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       saveChatHistory(finalHistory);
     } finally {
       setChatLoading(false);
+      window.setTimeout(() => chatInputRef.current?.focus(), 0);
     }
   };
 
@@ -2183,6 +2221,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             {/* CHAT MESSAGES */}
 
             <div
+              ref={chatMessagesRef}
               className="nela-chat-messages"
               style={{
                 flex: 1,
@@ -2310,15 +2349,35 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
               })}
 
               {showBookingPicker && (
-                <div style={{ alignSelf:"stretch", width:"100%", padding:16, borderRadius:17, border:"1px solid rgba(201,164,95,.32)", background:theme === "dark" ? "linear-gradient(145deg,#21170e,#0c0906)" : "linear-gradient(145deg,#fffdf7,#f1e7d3)", color:theme === "dark" ? "#eee4d0" : "#46371f" }}>
-                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}><div><strong style={{ color:"#d6b675", fontSize:15 }}>Διαθέσιμες ημέρες</strong><div style={{ fontSize:10, opacity:.7, marginTop:4 }}>Οι ημέρες εμφανίζονται βάσει ωραρίου και κρατήσεων.</div></div><button type="button" onClick={() => setShowBookingPicker(false)} style={{ border:0, background:"transparent", color:"inherit", fontSize:20, cursor:"pointer" }}>×</button></div>
-                  <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(105px,1fr))", gap:7 }}>
-                    {availableCalendarDays.map((day) => <button key={day.key} type="button" onClick={() => { setSelectedBookingDate(day.key); setSelectedBookingTime(""); }} style={{ padding:"10px 7px", borderRadius:10, border:selectedBookingDate === day.key ? "1px solid #e6c77e" : "1px solid rgba(201,164,95,.25)", background:selectedBookingDate === day.key ? "linear-gradient(145deg,#d9bd80,#a77b3c)" : "rgba(201,164,95,.09)", color:selectedBookingDate === day.key ? "#21170e" : "inherit", cursor:"pointer" }}><strong style={{ display:"block", fontSize:11, textTransform:"capitalize" }}>{day.date.toLocaleDateString("el-GR",{weekday:"short"})}</strong><span style={{ display:"block", fontSize:13, marginTop:3 }}>{day.date.toLocaleDateString("el-GR",{day:"numeric",month:"short"})}</span><small style={{ display:"block", fontSize:9, marginTop:4 }}>{day.slots.length} διαθέσιμες ώρες</small></button>)}
+                <section style={{alignSelf:"stretch",width:"100%",padding:18,borderRadius:20,border:"1px solid rgba(201,164,95,.35)",background:theme==="dark"?"linear-gradient(145deg,#21170e,#0c0906)":"linear-gradient(145deg,#fffdf7,#f1e7d3)",color:theme==="dark"?"#eee4d0":"#46371f"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,marginBottom:16}}>
+                    <div><div style={{color:"#d6b675",fontSize:10,letterSpacing:2,fontWeight:800}}>NELA BOOKING</div><strong style={{display:"block",fontSize:18,marginTop:5}}>Πότε σε εξυπηρετεί;</strong><div style={{fontSize:11,opacity:.7,marginTop:4}}>Επίλεξε μήνα, ημέρα και διαθέσιμη ώρα.</div></div>
+                    <button type="button" aria-label="Κλείσιμο ημερολογίου" onClick={()=>setShowBookingPicker(false)} style={{border:0,background:"rgba(201,164,95,.12)",color:"inherit",width:34,height:34,borderRadius:"50%",fontSize:20,cursor:"pointer"}}>×</button>
                   </div>
-                  {availableCalendarDays.length === 0 && <p style={{ fontSize:12 }}>Δεν βρέθηκαν διαθέσιμες ημέρες στο επόμενο 30ήμερο.</p>}
-                  {selectedBookingDate && <div style={{ marginTop:15 }}><strong style={{ display:"block", fontSize:12, marginBottom:9, color:"#d6b675" }}>Διαθέσιμες ώρες</strong><div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(70px,1fr))", gap:7 }}>{getOpenSlotsForDate(new Date(selectedBookingDate+"T12:00:00")).map((time) => <button key={time} type="button" onClick={() => setSelectedBookingTime(time)} style={{ padding:10, borderRadius:9, border:selectedBookingTime === time ? "1px solid #e6c77e" : "1px solid rgba(201,164,95,.3)", background:selectedBookingTime === time ? "linear-gradient(145deg,#d9bd80,#a77b3c)" : "rgba(201,164,95,.1)", color:selectedBookingTime === time ? "#21170e" : "inherit", cursor:"pointer", fontWeight:700 }}>{time}</button>)}</div></div>}
-                  <button type="button" disabled={!selectedBookingDate || !selectedBookingTime || chatLoading} onClick={continueWithBookingTime} style={{ width:"100%", marginTop:15, padding:12, border:0, borderRadius:11, background:"linear-gradient(135deg,#e0c58d,#a77b3c)", color:"#fff", fontWeight:700, opacity:selectedBookingDate && selectedBookingTime ? 1 : .5, cursor:selectedBookingDate && selectedBookingTime ? "pointer" : "not-allowed" }}>Συνέχεια</button>
-                </div>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+                    <button type="button" disabled={!canGoPreviousMonth} onClick={()=>{setBookingMonth(new Date(bookingMonth.getFullYear(),bookingMonth.getMonth()-1,1));setSelectedBookingDate("");setSelectedBookingTime("");}} style={{width:38,height:38,borderRadius:11,border:"1px solid rgba(201,164,95,.3)",background:"rgba(201,164,95,.08)",color:"inherit",cursor:canGoPreviousMonth?"pointer":"not-allowed",opacity:canGoPreviousMonth?1:.3}}>‹</button>
+                    <strong style={{fontSize:14,textTransform:"capitalize"}}>{bookingMonth.toLocaleDateString("el-GR",{month:"long",year:"numeric"})}</strong>
+                    <button type="button" disabled={!canGoNextMonth} onClick={()=>{setBookingMonth(new Date(bookingMonth.getFullYear(),bookingMonth.getMonth()+1,1));setSelectedBookingDate("");setSelectedBookingTime("");}} style={{width:38,height:38,borderRadius:11,border:"1px solid rgba(201,164,95,.3)",background:"rgba(201,164,95,.08)",color:"inherit",cursor:canGoNextMonth?"pointer":"not-allowed",opacity:canGoNextMonth?1:.3}}>›</button>
+                  </div>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gap:5,marginBottom:6}}>{["Δε","Τρ","Τε","Πε","Πα","Σα","Κυ"].map(label=><div key={label} style={{textAlign:"center",fontSize:10,fontWeight:700,opacity:.6,padding:"7px 0"}}>{label}</div>)}</div>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gap:5}}>
+                    {Array.from({length:firstWeekdayOffset},(_,i)=><span key={"blank-"+i}/>)}
+                    {Array.from({length:daysInBookingMonth},(_,i)=>{
+                      const date=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth(),i+1);
+                      const key=date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
+                      const day=monthDays.find(item=>item.key===key); const selected=selectedBookingDate===key;
+                      return <button key={key} type="button" disabled={!day} onClick={()=>{setSelectedBookingDate(key);setSelectedBookingTime("");}} title={day?day.slots.length+" διαθέσιμες ώρες":"Μη διαθέσιμη ημέρα"} style={{minWidth:0,aspectRatio:"1",borderRadius:11,border:selected?"1px solid #f1d58f":day?"1px solid rgba(201,164,95,.28)":"1px solid transparent",background:selected?"linear-gradient(145deg,#e4c98e,#a77b3c)":day?"rgba(201,164,95,.10)":"transparent",color:selected?"#21170e":"inherit",opacity:day?1:.24,cursor:day?"pointer":"default",fontSize:12,fontWeight:day?750:400,position:"relative"}}>{i+1}{day&&<span style={{position:"absolute",bottom:4,left:"50%",transform:"translateX(-50%)",width:4,height:4,borderRadius:"50%",background:selected?"#21170e":"#d6b675"}}/>}</button>;
+                    })}
+                  </div>
+                  <div style={{display:"flex",gap:12,flexWrap:"wrap",fontSize:10,opacity:.7,marginTop:10}}><span>● Διαθέσιμη ημέρα</span><span>◌ Μη διαθέσιμη</span></div>
+                  {monthDays.length===0&&<p style={{fontSize:12,marginTop:13,opacity:.75}}>Δεν υπάρχουν διαθέσιμα ραντεβού αυτόν τον μήνα. Δοκίμασε τον επόμενο.</p>}
+                  {selectedBookingDate&&<div style={{marginTop:17,paddingTop:15,borderTop:"1px solid rgba(201,164,95,.2)"}}>
+                    <strong style={{display:"block",fontSize:12,marginBottom:10,color:"#d6b675",textTransform:"capitalize"}}>{new Date(selectedBookingDate+"T12:00:00").toLocaleDateString("el-GR",{weekday:"long",day:"numeric",month:"long"})} · Ώρες</strong>
+                    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(68px,1fr))",gap:7}}>{getOpenSlotsForDate(new Date(selectedBookingDate+"T12:00:00")).map(time=><button key={time} type="button" onClick={()=>setSelectedBookingTime(time)} style={{padding:"11px 6px",borderRadius:10,border:selectedBookingTime===time?"1px solid #f1d58f":"1px solid rgba(201,164,95,.3)",background:selectedBookingTime===time?"linear-gradient(145deg,#e4c98e,#a77b3c)":"rgba(201,164,95,.08)",color:selectedBookingTime===time?"#21170e":"inherit",cursor:"pointer",fontWeight:750,fontSize:12}}>{time}</button>)}</div>
+                  </div>}
+                  <button type="button" disabled={!selectedBookingDate||!selectedBookingTime||chatLoading} onClick={continueWithBookingTime} style={{width:"100%",marginTop:17,padding:13,border:0,borderRadius:12,background:"linear-gradient(135deg,#e0c58d,#a77b3c)",color:"#fff",fontWeight:800,opacity:selectedBookingDate&&selectedBookingTime?1:.45,cursor:selectedBookingDate&&selectedBookingTime?"pointer":"not-allowed"}}>Συνέχεια με αυτή την ώρα →</button>
+                  <div style={{fontSize:10,opacity:.55,textAlign:"center",marginTop:9}}>Εμφανίζονται έως 12 μήνες μπροστά, σύμφωνα με το δηλωμένο ωράριο.</div>
+                </section>
               )}
 
               {chatLoading && (
@@ -2372,6 +2431,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
               }}
             >
               <input
+                ref={chatInputRef}
+                autoFocus
                 type="text"
                 value={chatInput}
                 onChange={(event) =>
