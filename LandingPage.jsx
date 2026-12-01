@@ -866,6 +866,43 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
      SEND CHAT MESSAGE
   ======================================================= */
 
+  const getBookingConfig = () => {
+    try { const saved = JSON.parse(localStorage.getItem("nelaBusinessSettings") || "null"); return saved && typeof saved === "object" ? { ...defaultBusinessData, ...saved } : defaultBusinessData; }
+    catch { return defaultBusinessData; }
+  };
+
+  const getOpenSlotsForDate = (date) => {
+    const key = date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+    const weekday = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"][date.getDay()];
+    const hours = getBookingConfig().openingHours?.[weekday];
+    if (!hours || (typeof hours === "string" && /κλειστ|closed/i.test(hours))) return [];
+    const booked = readStorage(BOOKINGS_KEY, []);
+    const isOccupied = (time) => booked.some((b) => {
+      if (["cancelled","canceled"].includes(String(b.status || "").toLowerCase())) return false;
+      return String(b.date || b.datetime || "").slice(0,10) === key && String(b.time || "").slice(0,5) === time;
+    });
+    if (Array.isArray(hours)) return hours.filter((time) => { const p = String(time).split(":").map(Number); if (p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return false; const d = new Date(date); d.setHours(p[0],p[1],0,0); return d > new Date() && !isOccupied(String(time).slice(0,5)); });
+    const match = String(hours).match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/);
+    if (!match) return [];
+    const mins = (v) => { const p = v.split(":").map(Number); return p[0] * 60 + p[1]; };
+    const slots = []; const now = new Date();
+    for (let m = mins(match[1]); m + 30 <= mins(match[2]); m += 30) {
+      const time = String(Math.floor(m/60)).padStart(2,"0") + ":" + String(m%60).padStart(2,"0");
+      const d = new Date(date); d.setHours(Math.floor(m/60),m%60,0,0);
+      if (d > now && !isOccupied(time)) slots.push(time);
+    }
+    return slots;
+  };
+
+  const availableCalendarDays = Array.from({ length: 30 }, (_, i) => { const date = new Date(); date.setHours(12,0,0,0); date.setDate(date.getDate()+i); return { date, key: date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0"), slots: getOpenSlotsForDate(date) }; }).filter((day) => day.slots.length > 0);
+
+  const continueWithBookingTime = () => {
+    if (!selectedBookingDate || !selectedBookingTime) return;
+    const label = new Date(selectedBookingDate + "T12:00:00").toLocaleDateString("el-GR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
+    setShowBookingPicker(false);
+    sendMessage(null, "Θέλω να κλείσω ραντεβού για " + label + " στις " + selectedBookingTime + ". Τα στοιχεία του λογαριασμού μου είναι ήδη καταχωρημένα.");
+  };
+
   const sendMessage = async (event, presetText = "") => {
     if (event) event.preventDefault();
 
@@ -2271,6 +2308,18 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                   </div>
                 );
               })}
+
+              {showBookingPicker && (
+                <div style={{ alignSelf:"stretch", width:"100%", padding:16, borderRadius:17, border:"1px solid rgba(201,164,95,.32)", background:theme === "dark" ? "linear-gradient(145deg,#21170e,#0c0906)" : "linear-gradient(145deg,#fffdf7,#f1e7d3)", color:theme === "dark" ? "#eee4d0" : "#46371f" }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}><div><strong style={{ color:"#d6b675", fontSize:15 }}>Διαθέσιμες ημέρες</strong><div style={{ fontSize:10, opacity:.7, marginTop:4 }}>Οι ημέρες εμφανίζονται βάσει ωραρίου και κρατήσεων.</div></div><button type="button" onClick={() => setShowBookingPicker(false)} style={{ border:0, background:"transparent", color:"inherit", fontSize:20, cursor:"pointer" }}>×</button></div>
+                  <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(105px,1fr))", gap:7 }}>
+                    {availableCalendarDays.map((day) => <button key={day.key} type="button" onClick={() => { setSelectedBookingDate(day.key); setSelectedBookingTime(""); }} style={{ padding:"10px 7px", borderRadius:10, border:selectedBookingDate === day.key ? "1px solid #e6c77e" : "1px solid rgba(201,164,95,.25)", background:selectedBookingDate === day.key ? "linear-gradient(145deg,#d9bd80,#a77b3c)" : "rgba(201,164,95,.09)", color:selectedBookingDate === day.key ? "#21170e" : "inherit", cursor:"pointer" }}><strong style={{ display:"block", fontSize:11, textTransform:"capitalize" }}>{day.date.toLocaleDateString("el-GR",{weekday:"short"})}</strong><span style={{ display:"block", fontSize:13, marginTop:3 }}>{day.date.toLocaleDateString("el-GR",{day:"numeric",month:"short"})}</span><small style={{ display:"block", fontSize:9, marginTop:4 }}>{day.slots.length} διαθέσιμες ώρες</small></button>)}
+                  </div>
+                  {availableCalendarDays.length === 0 && <p style={{ fontSize:12 }}>Δεν βρέθηκαν διαθέσιμες ημέρες στο επόμενο 30ήμερο.</p>}
+                  {selectedBookingDate && <div style={{ marginTop:15 }}><strong style={{ display:"block", fontSize:12, marginBottom:9, color:"#d6b675" }}>Διαθέσιμες ώρες</strong><div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(70px,1fr))", gap:7 }}>{getOpenSlotsForDate(new Date(selectedBookingDate+"T12:00:00")).map((time) => <button key={time} type="button" onClick={() => setSelectedBookingTime(time)} style={{ padding:10, borderRadius:9, border:selectedBookingTime === time ? "1px solid #e6c77e" : "1px solid rgba(201,164,95,.3)", background:selectedBookingTime === time ? "linear-gradient(145deg,#d9bd80,#a77b3c)" : "rgba(201,164,95,.1)", color:selectedBookingTime === time ? "#21170e" : "inherit", cursor:"pointer", fontWeight:700 }}>{time}</button>)}</div></div>}
+                  <button type="button" disabled={!selectedBookingDate || !selectedBookingTime || chatLoading} onClick={continueWithBookingTime} style={{ width:"100%", marginTop:15, padding:12, border:0, borderRadius:11, background:"linear-gradient(135deg,#e0c58d,#a77b3c)", color:"#fff", fontWeight:700, opacity:selectedBookingDate && selectedBookingTime ? 1 : .5, cursor:selectedBookingDate && selectedBookingTime ? "pointer" : "not-allowed" }}>Συνέχεια</button>
+                </div>
+              )}
 
               {chatLoading && (
                 <div
