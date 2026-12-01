@@ -2434,7 +2434,17 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             <div style={{ padding: "0 18px 8px", display: "flex", justifyContent: "flex-start" }}>
               <button
                 type="button"
-                onClick={() => { setShowBookingPicker((visible) => !visible); setSelectedBookingDate(""); setSelectedBookingTime(""); }}
+                onClick={() => {
+                  if (!bookingService) {
+                    const prompt = { id:createId(), role:"assistant", content:"Πριν ανοίξω το ημερολόγιο, πες μου για ποια υπηρεσία θέλεις να κλείσεις ραντεβού.", timestamp:new Date().toISOString(), clientId:currentUser.id };
+                    saveChatHistory([...chatMessages,prompt]);
+                    setPendingBookingService(true);
+                    return;
+                  }
+                  setShowBookingPicker((visible) => !visible);
+                  setSelectedBookingDate("");
+                  setSelectedBookingTime("");
+                }}
                 style={{ border: "1px solid rgba(201,164,95,.45)", borderRadius: 999, padding: "9px 14px", background: "rgba(201,164,95,.10)", color: theme === "dark" ? "#e8d2a4" : "#755522", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
               >
                 ◷ Επιλογή ημέρας & ώρας
