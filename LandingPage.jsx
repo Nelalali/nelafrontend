@@ -357,6 +357,13 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     return () => container.removeEventListener("scroll", onScroll);
   }, []);
 
+  useEffect(() => {
+    if (!chatLoading && mode === "chat") {
+      const frame = window.requestAnimationFrame(() => chatInputRef.current?.focus());
+      return () => window.cancelAnimationFrame(frame);
+    }
+  }, [chatLoading, mode]);
+
   /* =======================================================
      GENERAL HELPERS
   ======================================================= */
