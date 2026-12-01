@@ -276,6 +276,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   const [showBookingPicker, setShowBookingPicker] = useState(false);
   const [selectedBookingDate, setSelectedBookingDate] = useState("");
   const [selectedBookingTime, setSelectedBookingTime] = useState("");
+  const [pendingBookingService, setPendingBookingService] = useState(false);
+  const [bookingService, setBookingService] = useState("");
   const [bookingMonth, setBookingMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const chatMessagesRef = useRef(null);
   const chatInputRef = useRef(null);
@@ -936,13 +938,13 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   const canGoNextMonth=bookingMonth<new Date(bookingWindowEnd.getFullYear(),bookingWindowEnd.getMonth(),1);
 
   const continueWithBookingTime = () => {
-    if (!selectedBookingDate || !selectedBookingTime) return;
+    if (!selectedBookingDate || !selectedBookingTime || chatLoading) return;
     const label = new Date(selectedBookingDate + "T12:00:00").toLocaleDateString("el-GR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
     setShowBookingPicker(false);
-    sendMessage(null, "Θέλω να κλείσω ραντεβού για " + label + " στις " + selectedBookingTime + ". Τα στοιχεία του λογαριασμού μου είναι ήδη καταχωρημένα.");
+    sendMessage(null, "Θέλω να ολοκληρώσω την κράτηση για την υπηρεσία: " + bookingService + ". Ημερομηνία: " + label + ", ώρα: " + selectedBookingTime + ". Τα στοιχεία του λογαριασμού μου είναι ήδη καταχωρημένα.", true);
   };
 
-  const sendMessage = async (event, presetText = "") => {
+  const sendMessage = async (event, presetText = "", skipBookingFlow = false) => {
     if (event) event.preventDefault();
 
     const text = String(presetText || chatInput).trim();
@@ -952,9 +954,29 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     setChatInput("");
     setError("");
     stickToChatBottom.current = true;
-    if (/\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text)) {
-      setShowBookingPicker(true); setSelectedBookingDate(""); setSelectedBookingTime("");
+
+    const bookingIntent = /\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text);
+
+    // First ask what service the customer wants. Only then reveal the calendar.
+    if (!skipBookingFlow && bookingIntent && !pendingBookingService) {
+      const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
+      const assistantMessage = { id:createId(), role:"assistant", content:"Φυσικά! Για ποια υπηρεσία θέλεις να κλείσεις ραντεβού; Πες μου τι ακριβώς χρειάζεσαι (π.χ. κούρεμα, βαφή, μανικιούρ ή άλλη υπηρεσία) και μετά θα σου δείξω τις διαθέσιμες ημέρες και ώρες.", timestamp:new Date().toISOString(), clientId:currentUser.id };
+      saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+      setPendingBookingService(true);
+      return;
+    }
+
+    if (!skipBookingFlow && pendingBookingService) {
+      setBookingService(text);
+      setPendingBookingService(false);
+      const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
+      const assistantMessage = { id:createId(), role:"assistant", content:"Τέλεια! Καταχώρησα ότι θέλεις: " + text + ". Διάλεξε τώρα την ημέρα και την ώρα που σε εξυπηρετεί.", timestamp:new Date().toISOString(), clientId:currentUser.id };
+      saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+      setShowBookingPicker(true);
+      setSelectedBookingDate("");
+      setSelectedBookingTime("");
       setBookingMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));
+      return;
     }
 
     const userMessage = {
@@ -2358,7 +2380,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
               {showBookingPicker && (
                 <section style={{alignSelf:"stretch",width:"100%",padding:18,borderRadius:20,border:"1px solid rgba(201,164,95,.35)",background:theme==="dark"?"linear-gradient(145deg,#21170e,#0c0906)":"linear-gradient(145deg,#fffdf7,#f1e7d3)",color:theme==="dark"?"#eee4d0":"#46371f"}}>
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,marginBottom:16}}>
-                    <div><div style={{color:"#d6b675",fontSize:10,letterSpacing:2,fontWeight:800}}>NELA BOOKING</div><strong style={{display:"block",fontSize:18,marginTop:5}}>Πότε σε εξυπηρετεί;</strong><div style={{fontSize:11,opacity:.7,marginTop:4}}>Επίλεξε μήνα, ημέρα και διαθέσιμη ώρα.</div></div>
+                    <div><div style={{color:"#d6b675",fontSize:10,letterSpacing:2,fontWeight:800}}>NELA BOOKING</div><strong style={{display:"block",fontSize:18,marginTop:5}}>Πότε σε εξυπηρετεί;</strong><div style={{fontSize:11,opacity:.7,marginTop:4}}>Υπηρεσία: <b>{bookingService}</b> · Επίλεξε ημέρα και ώρα.</div></div>
                     <button type="button" aria-label="Κλείσιμο ημερολογίου" onClick={()=>setShowBookingPicker(false)} style={{border:0,background:"rgba(201,164,95,.12)",color:"inherit",width:34,height:34,borderRadius:"50%",fontSize:20,cursor:"pointer"}}>×</button>
                   </div>
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
