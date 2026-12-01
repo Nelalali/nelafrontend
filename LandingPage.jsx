@@ -957,7 +957,9 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     setError("");
     stickToChatBottom.current = true;
 
-    const accountingIntent = /θέλω.{0,40}(λογιστ|λογιστικ)|ραντεβού.{0,40}(λογιστ|λογιστικ)/i.test(text);
+    // Recognize the service/category itself, even when the customer types only
+    // "λογιστή" or the partial word "λογιστι" rather than a full sentence.
+    const accountingIntent = /(λογιστ|λογιστικ)/i.test(text);
     const bookingIntent = /\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text) || accountingIntent;
 
     // Booking flow: ask one question at a time — business, service, then calendar.
