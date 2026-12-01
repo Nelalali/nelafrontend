@@ -943,7 +943,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     if (!selectedBookingDate || !selectedBookingTime || chatLoading) return;
     const label = new Date(selectedBookingDate + "T12:00:00").toLocaleDateString("el-GR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
     setShowBookingPicker(false);
-    sendMessage(null, "Θέλω να ολοκληρώσω την κράτηση στην επιχείρηση: " + bookingBusiness + " για την υπηρεσία: " + bookingService + ". Ημερομηνία: " + label + ", ώρα: " + selectedBookingTime + ". Τα στοιχεία του λογαριασμού μου είναι ήδη καταχωρημένα.", true);
+    sendMessage(null, "Θέλω να ολοκληρώσω την κράτηση στην επιχείρηση: " + bookingBusiness + " για την υπηρεσία: " + bookingService + ". Ημερομηνία: " + label + ", ώρα: " + selectedBookingTime + ". Χρησιμοποίησε τα στοιχεία πελάτη που σου στέλνω από το προφίλ μου. Μην ξαναζητήσεις ονοματεπώνυμο, email ή τηλέφωνο αν υπάρχουν ήδη καταχωρημένα. Ρώτησέ με μόνο αν λείπει κάποιο απολύτως απαραίτητο στοιχείο και κάνε μία ερώτηση κάθε φορά.", true);
   };
 
   const sendMessage = async (event, presetText = "", skipBookingFlow = false) => {
@@ -957,12 +957,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     setError("");
     stickToChatBottom.current = true;
 
-    const bookingIntent = /\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text);
+    const accountingIntent = /θέλω.{0,40}(λογιστ|λογιστικ)|ραντεβού.{0,40}(λογιστ|λογιστικ)/i.test(text);
+    const bookingIntent = /\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text) || accountingIntent;
 
-    // Booking flow: ask for the business first, then the service, then show the calendar.
+    // Booking flow: ask one question at a time — business, service, then calendar.
     if (!skipBookingFlow && bookingIntent && !pendingBookingBusiness && !pendingBookingService) {
       const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
-      const assistantMessage = { id:createId(), role:"assistant", content:"Φυσικά! Σε ποια επιχείρηση θέλεις να κλείσεις ραντεβού; Γράψε μου το όνομα της επιχείρησης και μετά θα επιλέξουμε την υπηρεσία.", timestamp:new Date().toISOString(), clientId:currentUser.id };
+      const businessQuestion = accountingIntent
+        ? "Φυσικά! Σε ποιο λογιστικό γραφείο θέλεις να κλείσεις ραντεβού; Γράψε μου το όνομα του γραφείου."
+        : "Φυσικά! Σε ποια επιχείρηση θέλεις να κλείσεις ραντεβού; Γράψε μου το όνομα της επιχείρησης.";
+      const assistantMessage = { id:createId(), role:"assistant", content:businessQuestion, timestamp:new Date().toISOString(), clientId:currentUser.id };
       saveChatHistory([...chatMessages,userMessage,assistantMessage]);
       setPendingBookingBusiness(true);
       return;
