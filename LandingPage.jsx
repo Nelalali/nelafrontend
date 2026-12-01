@@ -1025,16 +1025,6 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       return;
     }
 
-    const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
-      const assistantMessage = { id:createId(), role:"assistant", content:"Τέλεια! Καταχώρησα ότι θέλεις: " + text + ". Διάλεξε τώρα την ημέρα και την ώρα που σε εξυπηρετεί.", timestamp:new Date().toISOString(), clientId:currentUser.id };
-      saveChatHistory([...chatMessages,userMessage,assistantMessage]);
-      setShowBookingPicker(true);
-      setSelectedBookingDate("");
-      setSelectedBookingTime("");
-      setBookingMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));
-      return;
-    }
-
     const userMessage = {
       id: createId(),
       role: "user",
