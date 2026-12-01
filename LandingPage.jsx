@@ -957,28 +957,53 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     setError("");
     stickToChatBottom.current = true;
 
-    // Recognize the service/category itself, even when the customer types only
-    // "λογιστή" or the partial word "λογιστι" rather than a full sentence.
-    const accountingIntent = /(λογιστ|λογιστικ)/i.test(text);
-    const bookingIntent = /\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text) || accountingIntent;
+    // Detect a service/category directly from the customer's message.
+    // This also handles a service answer after NELA asks "what kind of appointment?".
+    const normalizedText = text.toLocaleLowerCase("el-GR");
+    const accountingIntent = /(λογιστ|λογιστικ)/i.test(normalizedText);
+    const serviceIntent = /(κούρεμ|κουρεμ|barber|fade|ξυρισμ|χτένισ|βαφ(ή|η)|ανταύγει|κομμωτ|μανικιούρ|πεντικιούρ|νύχ|νυχι|gel|ημιμόνιμ|καθαρισμ(ό|ο) προσώπου|μασάζ|massage|οδοντ|καθαρισμ(ό|ο) δοντιών|ψυχολόγ|λογιστ|λογιστικ|φορολογ|δήλωσ(η|εις)|συμβουλευτικ|γυμναστικ|personal training)/i.test(normalizedText);
+    const bookingIntent = /\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text);
 
-    // Booking flow: ask one question at a time — business, service, then calendar.
-    if (!skipBookingFlow && bookingIntent && !pendingBookingBusiness && !pendingBookingService) {
+    // If the customer has already named the service, store it immediately.
+    // Ask only for the business next, then open the calendar automatically.
+    if (!skipBookingFlow && !pendingBookingBusiness && !pendingBookingService && serviceIntent) {
+      setBookingService(text);
       const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
       const businessQuestion = accountingIntent
-        ? "Φυσικά! Σε ποιο λογιστικό γραφείο θέλεις να κλείσεις ραντεβού; Γράψε μου το όνομα του γραφείου."
-        : "Φυσικά! Σε ποια επιχείρηση θέλεις να κλείσεις ραντεβού; Γράψε μου το όνομα της επιχείρησης.";
+        ? "Ωραία, θέλεις λογιστική υπηρεσία. Σε ποιο λογιστικό γραφείο θέλεις να κλείσεις ραντεβού;"
+        : "Ωραία! Σε ποια επιχείρηση θέλεις να κλείσεις ραντεβού για " + text + ";";
       const assistantMessage = { id:createId(), role:"assistant", content:businessQuestion, timestamp:new Date().toISOString(), clientId:currentUser.id };
       saveChatHistory([...chatMessages,userMessage,assistantMessage]);
       setPendingBookingBusiness(true);
       return;
     }
 
+    // An explicit booking request without a service must first establish the service.
+    if (!skipBookingFlow && bookingIntent && !pendingBookingBusiness && !pendingBookingService) {
+      const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
+      const assistantMessage = { id:createId(), role:"assistant", content:"Τι υπηρεσία θέλεις να κλείσεις;", timestamp:new Date().toISOString(), clientId:currentUser.id };
+      saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+      setPendingBookingService(true);
+      return;
+    }
+
     if (!skipBookingFlow && pendingBookingBusiness) {
-      setBookingBusiness(text);
+      const selectedBusiness = text;
+      setBookingBusiness(selectedBusiness);
       setPendingBookingBusiness(false);
       const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
-      const assistantMessage = { id:createId(), role:"assistant", content:"Ωραία! Για ποια υπηρεσία θέλεις να κλείσεις ραντεβού στην επιχείρηση " + text + "; (π.χ. κούρεμα, βαφή, μανικιούρ ή άλλη υπηρεσία)", timestamp:new Date().toISOString(), clientId:currentUser.id };
+
+      if (bookingService) {
+        const assistantMessage = { id:createId(), role:"assistant", content:"Τέλεια! Έχουμε την επιχείρηση " + selectedBusiness + " και την υπηρεσία " + bookingService + ". Διάλεξε ημέρα και ώρα από το ημερολόγιο.", timestamp:new Date().toISOString(), clientId:currentUser.id };
+        saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+        setShowBookingPicker(true);
+        setSelectedBookingDate("");
+        setSelectedBookingTime("");
+        setBookingMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));
+        return;
+      }
+
+      const assistantMessage = { id:createId(), role:"assistant", content:"Ωραία! Ποια ακριβώς υπηρεσία θέλεις στην επιχείρηση " + selectedBusiness + ";", timestamp:new Date().toISOString(), clientId:currentUser.id };
       saveChatHistory([...chatMessages,userMessage,assistantMessage]);
       setPendingBookingService(true);
       return;
@@ -988,6 +1013,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       setBookingService(text);
       setPendingBookingService(false);
       const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
+      const assistantMessage = { id:createId(), role:"assistant", content:"Τέλεια! Διάλεξε τώρα την ημέρα και την ώρα που σε εξυπηρετεί από το ημερολόγιο.", timestamp:new Date().toISOString(), clientId:currentUser.id };
+      saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+      setShowBookingPicker(true);
+      setSelectedBookingDate("");
+      setSelectedBookingTime("");
+      setBookingMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));
+      return;
+    }
+
+    const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
       const assistantMessage = { id:createId(), role:"assistant", content:"Τέλεια! Καταχώρησα ότι θέλεις: " + text + ". Διάλεξε τώρα την ημέρα και την ώρα που σε εξυπηρετεί.", timestamp:new Date().toISOString(), clientId:currentUser.id };
       saveChatHistory([...chatMessages,userMessage,assistantMessage]);
       setShowBookingPicker(true);
