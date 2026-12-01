@@ -245,9 +245,25 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     password: "",
   });
 
-  const [currentUser, setCurrentUser] = useState(() =>
-    readStorage(USER_KEY, null)
-  );
+  const [currentUser, setCurrentUser] = useState(() => {
+    // Never trust a cached user object on its own. Resolve the session
+    // against an actual customer record before showing private account data.
+    const savedUser = readStorage(USER_KEY, null);
+    if (!savedUser?.id) return null;
+
+    const clients = readStorage(CLIENTS_KEY, []);
+    const matchingClient = Array.isArray(clients)
+      ? clients.find((client) => client.id === savedUser.id)
+      : null;
+
+    if (!matchingClient) {
+      localStorage.removeItem(USER_KEY);
+      localStorage.removeItem(ACTIVE_CLIENT_KEY);
+      return null;
+    }
+
+    return matchingClient;
+  });
 
   const [currentBusiness, setCurrentBusiness] = useState(() =>
     readStorage(BUSINESS_USER_KEY, null)
@@ -292,23 +308,30 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     if (!currentUser?.id) return;
 
     const clients = readStorage(CLIENTS_KEY, []);
+    const found = Array.isArray(clients)
+      ? clients.find((client) => client.id === currentUser.id)
+      : null;
 
-    const found = clients.find(
-      (client) => client.id === currentUser.id
-    );
-
-    if (found) {
-      setCurrentUser(found);
-      setAppointments(getClientAppointments(found));
-
-      setClientMemory(
-        readStorage(MEMORY_KEY, {})[found.id] ||
-          found.memory ||
-          {}
-      );
-
+    if (!found) {
+      // Clear stale or orphaned sessions so the account and chat stay locked.
+      localStorage.removeItem(USER_KEY);
+      localStorage.removeItem(ACTIVE_CLIENT_KEY);
+      setCurrentUser(null);
+      setAppointments([]);
+      setClientMemory({});
       setChatMessages([]);
+      setMode("home");
+      return;
     }
+
+    setCurrentUser(found);
+    setAppointments(getClientAppointments(found));
+    setClientMemory(
+      readStorage(MEMORY_KEY, {})[found.id] ||
+        found.memory ||
+        {}
+    );
+    setChatMessages([]);
   }, []);
 
   /* =======================================================
@@ -322,6 +345,14 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     setError("");
     setMessage("");
     setMenuOpen(false);
+
+    // Account pages and chat are private areas; require a verified local
+    // customer record before navigating into either one.
+    if ((newMode === "account" || newMode === "chat") && !currentUser?.id) {
+      setMode("login");
+      return;
+    }
+
     setMode(newMode);
     if (newMode === "home") {
       // Returning to the homepage should always reveal the hero, especially on mobile.
