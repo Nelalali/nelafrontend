@@ -933,7 +933,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     setChatLoading(true);
     setError("");
     try {
-      const response = await fetch(API_BASE_URL + "/businesses/bookings", {
+      const response = await fetch(API_BASE_URL.replace(/\\/api$/i, "") + "/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -941,14 +941,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
           customerName: getClientName(currentUser),
           customerEmail: currentUser.email || "",
           customerPhone: currentUser.phone || currentUser.mobile || currentUser.telephone || "",
-          service: bookingService,
-          date: selectedBookingDate,
-          time: selectedBookingTime,
+          serviceName: bookingService,
+          startsAt: new Date(selectedBookingDate + "T" + selectedBookingTime + ":00").toISOString(),
+          endsAt: new Date(new Date(selectedBookingDate + "T" + selectedBookingTime + ":00").getTime() + Math.max(15, Number((bookingBusinessRecord.serviceDetails || []).find(s => String(s.name || s).toLowerCase() === String(bookingService).toLowerCase())?.duration) || 30) * 60000).toISOString(),
         }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         const messages = {
+          SUBSCRIPTION_INACTIVE: "Η επιχείρηση δεν μπορεί να δεχτεί κρατήσεις αυτή τη στιγμή.",
+          PLAN_LIMIT_REACHED: "Η επιχείρηση έφτασε το όριο κρατήσεων του πακέτου της.",
           BUSINESS_SCHEDULE_NOT_CONFIGURED: "Η επιχείρηση δεν έχει ρυθμίσει ακόμη το ωράριο κρατήσεων στο NELA.",
           TIME_SLOT_UNAVAILABLE: "Αυτή η ώρα μόλις δεσμεύτηκε ή δεν είναι πλέον διαθέσιμη. Διάλεξε άλλη ώρα.",
           SERVICE_NOT_OFFERED: "Η υπηρεσία δεν περιλαμβάνεται στον κατάλογο της επιχείρησης. Επίλεξε μία από τις διαθέσιμες υπηρεσίες.",
@@ -968,13 +970,13 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
         service: bookingService,
         date: selectedBookingDate,
         time: selectedBookingTime,
-        status: "confirmed",
+        status: data.booking.status || "pending",
         createdAt: data.booking.created_at || new Date().toISOString(),
       };
       saveAppointments([...appointments, booking]);
       const label = new Date(selectedBookingDate + "T12:00:00").toLocaleDateString("el-GR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
       const userMessage = { id:createId(), role:"user", content:"Επιβεβαίωση κράτησης: " + bookingBusiness + " · " + bookingService + " · " + label + " · " + selectedBookingTime, timestamp:new Date().toISOString(), clientId:currentUser.id };
-      const assistantMessage = { id:createId(), role:"assistant", content:"Η κράτησή σου επιβεβαιώθηκε επιτυχώς!\n\n" + bookingBusiness + "\n" + bookingService + "\n" + label + " στις " + selectedBookingTime + "\n\nΟ κωδικός κράτησης είναι " + booking.id.slice(0,8).toUpperCase() + ".", timestamp:new Date().toISOString(), clientId:currentUser.id };
+      const assistantMessage = { id:createId(), role:"assistant", content:"Το αίτημα κράτησής σου καταχωρίστηκε και περιμένει επιβεβαίωση από την επιχείρηση.\n\n" + bookingBusiness + "\n" + bookingService + "\n" + label + " στις " + selectedBookingTime + "\n\nΚωδικός κράτησης: " + String(booking.id).toUpperCase() + ".", timestamp:new Date().toISOString(), clientId:currentUser.id };
       saveChatHistory([...chatMessages,userMessage,assistantMessage]);
       setSelectedBookingDate("");
       setSelectedBookingTime("");
