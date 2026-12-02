@@ -353,7 +353,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     if(!auth||!token)return;
     setRecoveryAccountType(accountType);
     if(auth==="verify_email"){
-      fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/auth/verify-email`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})})
+      fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/auth/verify-email`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})})
         .then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Verification failed.");setMessage("Your email has been verified. You can now sign in.");setMode(accountType==="business"?"business-login":"login");})
         .catch(e=>setError(e.message||"Email verification failed."));
     }else if(auth==="password_reset"){setResetToken(token);setMode("reset-password");}
@@ -392,7 +392,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     if(token){
       setClientMemory(readStorage(MEMORY_KEY,{})[currentUser.id]||{});
       setChatMessages([]);
-      fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customer/bookings`,{headers:{Authorization:"Bearer "+token}})
+      fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customer/bookings`,{headers:{Authorization:"Bearer "+token}})
         .then(r=>r.ok?r.json():Promise.reject(new Error("Could not load appointments")))
         .then(data=>{
           const mapped=(data.bookings||[]).map(b=>{const start=new Date(b.starts_at);return {
@@ -437,7 +437,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     const to=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth()+1,1);
     let cancelled=false;
     const params=new URLSearchParams({from:from.toISOString(),to:to.toISOString()});
-    fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/businesses/${encodeURIComponent(bookingBusinessRecord.code)}/availability?${params}`)
+    fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/businesses/${encodeURIComponent(bookingBusinessRecord.code)}/availability?${params}`)
       .then(r=>r.ok?r.json():Promise.reject(new Error("Availability unavailable")))
       .then(data=>{
         if(cancelled)return;
@@ -538,7 +538,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     if(customer.password.length<10){setError("Your password must contain at least 10 characters.");return;}
     if(customer.password!==customer.confirmPassword){setError("Passwords do not match.");return;}
     try{
-      const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customers/register`,{
+      const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customers/register`,{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({fullName:name,email,phone:customer.phone||"",password:customer.password})
       });
@@ -560,7 +560,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   const requestPasswordReset=async(event)=>{
     event.preventDefault();setError("");setMessage("");
     try{
-      const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/auth/forgot-password`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:normalizeEmail(recoveryEmail),accountType:recoveryAccountType==="business"?"business":"customer"})});
+      const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/auth/forgot-password`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:normalizeEmail(recoveryEmail),accountType:recoveryAccountType==="business"?"business":"customer"})});
       const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not send reset email.");
       setMessage("If an account exists, password reset instructions have been sent to its email address.");
     }catch(error){setError(error.message||"Password reset request failed.");}
@@ -570,7 +570,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     if(resetPassword.length<10){setError("Your new password must contain at least 10 characters.");return;}
     if(resetPassword!==resetPasswordConfirm){setError("Passwords do not match.");return;}
     try{
-      const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/auth/reset-password`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:resetToken,password:resetPassword})});
+      const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/auth/reset-password`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:resetToken,password:resetPassword})});
       const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Password reset failed.");
       setResetToken("");setResetPassword("");setResetPasswordConfirm("");setMessage("Your password has been updated. Please sign in.");setMode(recoveryAccountType==="business"?"business-login":"login");
     }catch(error){setError(error.message||"Password reset failed.");}
@@ -580,7 +580,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     event.preventDefault();setError("");setMessage("");
     const email=normalizeEmail(login.email);
     try{
-      const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customers/login`,{
+      const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customers/login`,{
         method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password:login.password})
       });
       const data=await response.json().catch(()=>({}));
@@ -659,7 +659,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
         throw new Error(messages[data.error] || data.message || "Business registration failed. Please try again.");
       }
 
-      const verificationResponse = await fetch(`${API_BASE_URL.replace(/\\/api$/i, "")}/api/auth/resend-verification`, {
+      const verificationResponse = await fetch(`${API_BASE_URL.replace(/\/api$/i, "")}/api/auth/resend-verification`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, accountType: "business" })
       });
@@ -804,7 +804,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     const token=localStorage.getItem("nelaCustomerToken");
     if(token){
       try{
-        const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customer/bookings/${encodeURIComponent(appointmentId)}/cancel`,{
+        const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customer/bookings/${encodeURIComponent(appointmentId)}/cancel`,{
           method:"PATCH",headers:{Authorization:"Bearer "+token}
         });
         const data=await response.json().catch(()=>({}));
@@ -997,7 +997,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     setChatLoading(true);
     setError("");
     try {
-      const response = await fetch(API_BASE_URL.replace(/\\/api$/i, "") + "/api/bookings", {
+      const response = await fetch(API_BASE_URL.replace(/\/api$/i, "") + "/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1054,7 +1054,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   const lookupNelaBusinesses = async (term) => {
     if(!API_BASE_URL)throw new Error("NELA business directory is not configured.");
-    const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/businesses/search?q=${encodeURIComponent(String(term||"").trim())}`);
+    const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/businesses/search?q=${encodeURIComponent(String(term||"").trim())}`);
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.message||"Business directory lookup failed.");
     return (Array.isArray(data.businesses)?data.businesses:[]).map(item=>({
