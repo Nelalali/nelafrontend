@@ -333,6 +333,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   const [selectedBookingTime, setSelectedBookingTime] = useState("");
   const [pendingBookingBusiness, setPendingBookingBusiness] = useState(false);
   const [bookingBusiness, setBookingBusiness] = useState("");
+  const [bookingBusinessRecord, setBookingBusinessRecord] = useState(null);
+  const [remoteAvailability, setRemoteAvailability] = useState({});
   const [pendingBookingService, setPendingBookingService] = useState(false);
   const [bookingService, setBookingService] = useState("");
   const [bookingNeedsServiceDetail, setBookingNeedsServiceDetail] = useState(false);
@@ -416,6 +418,23 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     container.addEventListener("scroll", onScroll, { passive: true });
     return () => container.removeEventListener("scroll", onScroll);
   }, []);
+
+  useEffect(() => {
+    if (!showBookingPicker || !bookingBusinessRecord?.id || !API_BASE_URL) return;
+    const monthKey = bookingMonth.getFullYear() + "-" + String(bookingMonth.getMonth() + 1).padStart(2, "0");
+    let cancelled = false;
+    fetch(API_BASE_URL + "/businesses/" + encodeURIComponent(bookingBusinessRecord.id) + "/availability?month=" + monthKey)
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error("Availability unavailable")))
+      .then((data) => {
+        if (cancelled || !Array.isArray(data.days)) return;
+        setRemoteAvailability((previous) => ({
+          ...previous,
+          ...Object.fromEntries(data.days.map((day) => [day.date, Array.isArray(day.slots) ? day.slots : []])),
+        }));
+      })
+      .catch((availabilityError) => console.error("NELA business availability:", availabilityError));
+    return () => { cancelled = true; };
+  }, [showBookingPicker, bookingBusinessRecord?.id, bookingMonth]);
 
   useEffect(() => {
     if (!chatLoading && mode === "chat") {
@@ -1002,6 +1021,20 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     sendMessage(null, "Θέλω να ολοκληρώσω την κράτηση στην επιχείρηση: " + bookingBusiness + " για την υπηρεσία: " + bookingService + ". Ημερομηνία: " + label + ", ώρα: " + selectedBookingTime + ". Χρησιμοποίησε τα στοιχεία πελάτη που σου στέλνω από το προφίλ μου. Μην ξαναζητήσεις ονοματεπώνυμο, email ή τηλέφωνο αν υπάρχουν ήδη καταχωρημένα. Ρώτησέ με μόνο αν λείπει κάποιο απολύτως απαραίτητο στοιχείο και κάνε μία ερώτηση κάθε φορά.", true);
   };
 
+  const lookupNelaBusinesses = async (term) => {
+    if (!API_BASE_URL) throw new Error("NELA business directory is not configured.");
+    const response = await fetch(API_BASE_URL + "/businesses/lookup/" + encodeURIComponent(String(term || "").trim()));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || "Business directory lookup failed.");
+    return Array.isArray(data.businesses) ? data.businesses : [];
+  };
+
+  const appendBookingAssistantMessage = (userText, assistantText) => {
+    const userMessage = { id:createId(), role:"user", content:userText, timestamp:new Date().toISOString(), clientId:currentUser.id };
+    const assistantMessage = { id:createId(), role:"assistant", content:assistantText, timestamp:new Date().toISOString(), clientId:currentUser.id };
+    saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+  };
+
   const sendMessage = async (event, presetText = "", skipBookingFlow = false) => {
     if (event) event.preventDefault();
 
@@ -1023,15 +1056,48 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     // If the customer has already named the service, store it immediately.
     // Ask only for the business next, then open the calendar automatically.
     if (!skipBookingFlow && !pendingBookingBusiness && !pendingBookingService && serviceIntent) {
-      setBookingService(text);
-      setBookingNeedsServiceDetail(accountingIntent);
-      const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
-      const businessQuestion = accountingIntent
-        ? "Ωραία, θέλεις λογιστική υπηρεσία. Σε ποιο λογιστικό γραφείο θέλεις να κλείσεις ραντεβού;"
-        : "Ωραία! Σε ποια επιχείρηση θέλεις να κλείσεις ραντεβού για " + text + ";";
-      const assistantMessage = { id:createId(), role:"assistant", content:businessQuestion, timestamp:new Date().toISOString(), clientId:currentUser.id };
-      saveChatHistory([...chatMessages,userMessage,assistantMessage]);
-      setPendingBookingBusiness(true);
+      let matches = [];
+      try { matches = await lookupNelaBusinesses(text); }
+      catch (lookupError) { console.error("NELA business lookup:", lookupError); }
+
+      if (!matches.length) {
+        appendBookingAssistantMessage(text, "Αυτή τη στιγμή δεν βρήκα ενεργή συνεργαζόμενη επιχείρηση στο δίκτυο του NELA για αυτό που ζητάς. Μπορείς να μου δώσεις τον τετραψήφιο κωδικό, το όνομα ή την περιοχή της επιχείρησης;");
+        setPendingBookingBusiness(true);
+        setBookingService(text);
+        setBookingNeedsServiceDetail(true);
+        return;
+      }
+
+      if (matches.length > 1) {
+        const choices = matches.map((item) => "• " + item.businessName + " — κωδικός " + item.code + " — " + [item.area,item.city].filter(Boolean).join(", ")).join("\n");
+        appendBookingAssistantMessage(text, "Βρήκα περισσότερες από μία συνεργαζόμενες επιχειρήσεις. Ποια εννοείς?\n" + choices + "\nΓράψε τον κωδικό ή το όνομα.");
+        setPendingBookingBusiness(true);
+        setBookingService(text);
+        setBookingNeedsServiceDetail(true);
+        return;
+      }
+
+      const selected = matches[0];
+      const normalized = text.toLocaleLowerCase("el-GR");
+      const matchedService = (selected.services || []).find((item) => normalized.includes(String(item).toLocaleLowerCase("el-GR")));
+      setBookingBusinessRecord(selected);
+      setBookingBusiness(selected.businessName + " (" + selected.code + ")");
+      setPendingBookingBusiness(false);
+      if (matchedService) {
+        setBookingService(matchedService);
+        setBookingNeedsServiceDetail(false);
+        appendBookingAssistantMessage(text, "Βρήκα την " + selected.businessName + " με κωδικό " + selected.code + ". Η υπηρεσία είναι " + matchedService + ". Διάλεξε διαθέσιμη ημέρα και ώρα από το ημερολόγιο.");
+        setRemoteAvailability({});
+        setShowBookingPicker(true);
+        setSelectedBookingDate("");
+        setSelectedBookingTime("");
+        setBookingMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));
+      } else {
+        setBookingService("");
+        setBookingNeedsServiceDetail(true);
+        appendBookingAssistantMessage(text, "Βρήκα την " + selected.businessName + " με κωδικό " + selected.code + ". Ποια ακριβώς υπηρεσία θέλεις να κλείσεις;");
+        setPendingBookingService(true);
+      }
       return;
     }
 
@@ -1045,23 +1111,37 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     }
 
     if (!skipBookingFlow && pendingBookingBusiness) {
-      const selectedBusiness = text;
-      setBookingBusiness(selectedBusiness);
-      setPendingBookingBusiness(false);
-      const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
+      let matches = [];
+      try { matches = await lookupNelaBusinesses(text); }
+      catch (lookupError) { console.error("NELA business lookup:", lookupError); }
 
-      if (bookingService && !bookingNeedsServiceDetail) {
-        const assistantMessage = { id:createId(), role:"assistant", content:"Τέλεια! Έχουμε την επιχείρηση " + selectedBusiness + " και την υπηρεσία " + bookingService + ". Διάλεξε ημέρα και ώρα από το ημερολόγιο.", timestamp:new Date().toISOString(), clientId:currentUser.id };
-        saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+      if (!matches.length) {
+        appendBookingAssistantMessage(text, "Δεν βρήκα ενεργή συνεργαζόμενη επιχείρηση με αυτά τα στοιχεία. Δοκίμασε με τον τετραψήφιο κωδικό, το όνομα ή την περιοχή της επιχείρησης.");
+        return;
+      }
+      if (matches.length > 1) {
+        const choices = matches.map((item) => "• " + item.businessName + " — " + item.code + " — " + [item.area,item.city].filter(Boolean).join(", ")).join("\n");
+        appendBookingAssistantMessage(text, "Βρήκα περισσότερες από μία επιχειρήσεις. Ποια εννοείς?\n" + choices + "\nΓράψε τον κωδικό ή το ακριβές όνομα.");
+        return;
+      }
+
+      const selected = matches[0];
+      setBookingBusinessRecord(selected);
+      setBookingBusiness(selected.businessName + " (" + selected.code + ")");
+      setPendingBookingBusiness(false);
+      const matchedService = (selected.services || []).find((item) => String(item).toLocaleLowerCase("el-GR") === String(bookingService).toLocaleLowerCase("el-GR"));
+      if (matchedService && !bookingNeedsServiceDetail) {
+        appendBookingAssistantMessage(text, "Τέλεια! Επιλέχθηκε η " + selected.businessName + " (" + selected.code + ") και η υπηρεσία " + matchedService + ". Διάλεξε ημέρα και ώρα από το ημερολόγιο.");
         setShowBookingPicker(true);
+        setRemoteAvailability({});
         setSelectedBookingDate("");
         setSelectedBookingTime("");
         setBookingMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));
         return;
       }
 
-      const assistantMessage = { id:createId(), role:"assistant", content:"Ωραία! Ποια ακριβώς υπηρεσία θέλεις στην επιχείρηση " + selectedBusiness + ";", timestamp:new Date().toISOString(), clientId:currentUser.id };
-      saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+      const offeredServices = (selected.services || []).length ? "\nΔιαθέσιμες υπηρεσίες: " + selected.services.join(", ") : "";
+      appendBookingAssistantMessage(text, "Εντόπισα την " + selected.businessName + ". Ποια ακριβώς υπηρεσία θέλεις;" + offeredServices);
       setPendingBookingService(true);
       return;
     }
