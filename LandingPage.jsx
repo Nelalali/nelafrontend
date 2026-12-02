@@ -365,6 +365,18 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     if(token){
       setClientMemory(readStorage(MEMORY_KEY,{})[currentUser.id]||{});
       setChatMessages([]);
+      fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customer/bookings`,{headers:{Authorization:"Bearer "+token}})
+        .then(r=>r.ok?r.json():Promise.reject(new Error("Could not load appointments")))
+        .then(data=>{
+          const mapped=(data.bookings||[]).map(b=>{const start=new Date(b.starts_at);return {
+            id:b.id,businessId:b.business_id,businessCode:b.public_code,businessName:b.business_name,
+            clientId:currentUser.id,customerName:b.customer_name,service:b.service_name,employee:b.employee_name||"",
+            date:start.toLocaleDateString("en-CA",{timeZone:"Europe/Athens"}),
+            time:start.toLocaleTimeString("en-GB",{timeZone:"Europe/Athens",hour:"2-digit",minute:"2-digit"}),
+            status:b.status,createdAt:b.created_at
+          };});
+          setAppointments(mapped);
+        }).catch(err=>console.error("NELA customer appointments:",err));
       return;
     }
     const clients=readStorage(CLIENTS_KEY,[]);
@@ -709,8 +721,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   const saveAppointments = (updatedAppointments) => {
     if (!currentUser?.id) return;
-
     setAppointments(updatedAppointments);
+    if(localStorage.getItem("nelaCustomerToken")) return;
 
     const clients = readStorage(CLIENTS_KEY, []);
 
@@ -741,23 +753,21 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     ]);
   };
 
-  const cancelAppointment = (appointmentId) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to cancel this appointment?"
-    );
-
-    if (!confirmed) return;
-
-    const updated = appointments.map((appointment) =>
-      appointment.id === appointmentId
-        ? {
-            ...appointment,
-            status: "cancelled",
-            cancelledAt: new Date().toISOString(),
-          }
-        : appointment
-    );
-
+  const cancelAppointment = async (appointmentId) => {
+    if(!window.confirm("Are you sure you want to cancel this appointment?"))return;
+    const token=localStorage.getItem("nelaCustomerToken");
+    if(token){
+      try{
+        const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customer/bookings/${encodeURIComponent(appointmentId)}/cancel`,{
+          method:"PATCH",headers:{Authorization:"Bearer "+token}
+        });
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(data.error||"Cancellation failed.");
+        setAppointments(old=>old.map(a=>String(a.id)===String(appointmentId)?{...a,status:"cancelled",cancelledAt:new Date().toISOString()}:a));
+      }catch(error){setError(error.message||"Could not cancel this appointment.");}
+      return;
+    }
+    const updated=appointments.map(a=>a.id===appointmentId?{...a,status:"cancelled",cancelledAt:new Date().toISOString()}:a);
     saveAppointments(updated);
   };
 
