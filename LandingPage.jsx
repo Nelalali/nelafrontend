@@ -978,6 +978,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   const getOpenSlotsForDate = (date) => {
     const key = date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+    if (bookingBusinessRecord?.id) return Array.isArray(remoteAvailability[key]) ? remoteAvailability[key] : [];
     const weekday = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"][date.getDay()];
     const hours = getBookingConfig().openingHours?.[weekday];
     if (!hours || (typeof hours === "string" && /κλειστ|closed/i.test(hours))) return [];
@@ -1014,11 +1015,67 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   const canGoPreviousMonth=bookingMonth>new Date(bookingWindowStart.getFullYear(),bookingWindowStart.getMonth(),1);
   const canGoNextMonth=bookingMonth<new Date(bookingWindowEnd.getFullYear(),bookingWindowEnd.getMonth(),1);
 
-  const continueWithBookingTime = () => {
-    if (!selectedBookingDate || !selectedBookingTime || chatLoading) return;
-    const label = new Date(selectedBookingDate + "T12:00:00").toLocaleDateString("el-GR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
+  const continueWithBookingTime = async () => {
+    if (!selectedBookingDate || !selectedBookingTime || chatLoading || !bookingBusinessRecord?.code || !bookingService) return;
+    if (!API_BASE_URL) {
+      setError("Το σύστημα κρατήσεων δεν είναι διαθέσιμο αυτή τη στιγμή.");
+      return;
+    }
     setShowBookingPicker(false);
-    sendMessage(null, "Θέλω να ολοκληρώσω την κράτηση στην επιχείρηση: " + bookingBusiness + " για την υπηρεσία: " + bookingService + ". Ημερομηνία: " + label + ", ώρα: " + selectedBookingTime + ". Χρησιμοποίησε τα στοιχεία πελάτη που σου στέλνω από το προφίλ μου. Μην ξαναζητήσεις ονοματεπώνυμο, email ή τηλέφωνο αν υπάρχουν ήδη καταχωρημένα. Ρώτησέ με μόνο αν λείπει κάποιο απολύτως απαραίτητο στοιχείο και κάνε μία ερώτηση κάθε φορά.", true);
+    setChatLoading(true);
+    setError("");
+    try {
+      const response = await fetch(API_BASE_URL + "/businesses/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          businessCode: bookingBusinessRecord.code,
+          customerName: getClientName(currentUser),
+          customerEmail: currentUser.email || "",
+          customerPhone: currentUser.phone || currentUser.mobile || currentUser.telephone || "",
+          service: bookingService,
+          date: selectedBookingDate,
+          time: selectedBookingTime,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const messages = {
+          BUSINESS_SCHEDULE_NOT_CONFIGURED: "Η επιχείρηση δεν έχει ρυθμίσει ακόμη το ωράριο κρατήσεων στο NELA.",
+          TIME_SLOT_UNAVAILABLE: "Αυτή η ώρα μόλις δεσμεύτηκε ή δεν είναι πλέον διαθέσιμη. Διάλεξε άλλη ώρα.",
+          SERVICE_NOT_OFFERED: "Η υπηρεσία δεν περιλαμβάνεται στον κατάλογο της επιχείρησης. Επίλεξε μία από τις διαθέσιμες υπηρεσίες.",
+          ACTIVE_BUSINESS_NOT_FOUND: "Η επιχείρηση δεν είναι πλέον ενεργή στο δίκτυο του NELA.",
+        };
+        throw new Error(messages[data.error] || "Δεν ήταν δυνατή η ολοκλήρωση της κράτησης.");
+      }
+
+      const booking = {
+        id: data.booking.id,
+        businessId: data.booking.business_id,
+        businessCode: bookingBusinessRecord.code,
+        businessName: bookingBusinessRecord.businessName,
+        clientId: currentUser.id,
+        customerName: getClientName(currentUser),
+        email: currentUser.email || "",
+        service: bookingService,
+        date: selectedBookingDate,
+        time: selectedBookingTime,
+        status: "confirmed",
+        createdAt: data.booking.created_at || new Date().toISOString(),
+      };
+      saveAppointments([...appointments, booking]);
+      const label = new Date(selectedBookingDate + "T12:00:00").toLocaleDateString("el-GR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
+      const userMessage = { id:createId(), role:"user", content:"Επιβεβαίωση κράτησης: " + bookingBusiness + " · " + bookingService + " · " + label + " · " + selectedBookingTime, timestamp:new Date().toISOString(), clientId:currentUser.id };
+      const assistantMessage = { id:createId(), role:"assistant", content:"Η κράτησή σου επιβεβαιώθηκε επιτυχώς!\n\n" + bookingBusiness + "\n" + bookingService + "\n" + label + " στις " + selectedBookingTime + "\n\nΟ κωδικός κράτησης είναι " + booking.id.slice(0,8).toUpperCase() + ".", timestamp:new Date().toISOString(), clientId:currentUser.id };
+      saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+      setSelectedBookingDate("");
+      setSelectedBookingTime("");
+    } catch (bookingError) {
+      setError(bookingError.message || "Δεν ήταν δυνατή η ολοκλήρωση της κράτησης.");
+      setShowBookingPicker(true);
+    } finally {
+      setChatLoading(false);
+    }
   };
 
   const lookupNelaBusinesses = async (term) => {
@@ -2654,7 +2711,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                     <strong style={{display:"block",fontSize:12,marginBottom:10,color:"#d6b675",textTransform:"capitalize"}}>{new Date(selectedBookingDate+"T12:00:00").toLocaleDateString("el-GR",{weekday:"long",day:"numeric",month:"long"})} · Ώρες</strong>
                     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(68px,1fr))",gap:7}}>{getOpenSlotsForDate(new Date(selectedBookingDate+"T12:00:00")).map(time=><button key={time} type="button" onClick={()=>setSelectedBookingTime(time)} style={{padding:"11px 6px",borderRadius:10,border:selectedBookingTime===time?"1px solid #f1d58f":"1px solid rgba(201,164,95,.3)",background:selectedBookingTime===time?"linear-gradient(145deg,#e4c98e,#a77b3c)":"rgba(201,164,95,.08)",color:selectedBookingTime===time?"#21170e":"inherit",cursor:"pointer",fontWeight:750,fontSize:12}}>{time}</button>)}</div>
                   </div>}
-                  <button type="button" disabled={!selectedBookingDate||!selectedBookingTime||chatLoading} onClick={continueWithBookingTime} style={{width:"100%",marginTop:17,padding:13,border:0,borderRadius:12,background:"linear-gradient(135deg,#e0c58d,#a77b3c)",color:"#fff",fontWeight:800,opacity:selectedBookingDate&&selectedBookingTime?1:.45,cursor:selectedBookingDate&&selectedBookingTime?"pointer":"not-allowed"}}>Συνέχεια με αυτή την ώρα →</button>
+                  <button type="button" disabled={!selectedBookingDate||!selectedBookingTime||chatLoading} onClick={continueWithBookingTime} style={{width:"100%",marginTop:17,padding:13,border:0,borderRadius:12,background:"linear-gradient(135deg,#e0c58d,#a77b3c)",color:"#fff",fontWeight:800,opacity:selectedBookingDate&&selectedBookingTime?1:.45,cursor:selectedBookingDate&&selectedBookingTime?"pointer":"not-allowed"}}>Επιβεβαίωση κράτησης →</button>
                   <div style={{fontSize:10,opacity:.55,textAlign:"center",marginTop:9}}>Εμφανίζονται έως 12 μήνες μπροστά, σύμφωνα με το δηλωμένο ωράριο.</div>
                 </section>
               )}
