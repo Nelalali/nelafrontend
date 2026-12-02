@@ -1892,12 +1892,13 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
               />
 
               <Field
-                label="Phone Number"
+                label="Phone Number (optional)"
                 name="phone"
                 type="tel"
                 value={business.phone}
                 onChange={updateBusiness}
                 placeholder="+30 690 000 0000"
+                required={false}
               />
 
               <Field
@@ -1922,7 +1923,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                 name="area"
                 value={business.area}
                 onChange={updateBusiness}
-                placeholder="e.g. Tavros"
+                placeholder="e.g. Tavros (optional)"
+                required={false}
               />
 
               <Field
@@ -1930,7 +1932,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                 name="city"
                 value={business.city}
                 onChange={updateBusiness}
-                placeholder="e.g. Athens"
+                placeholder="e.g. Athens (optional)"
+                required={false}
               />
 
               <Field
@@ -1943,7 +1946,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
               />
 
               <Field
-                label="Website"
+                label="Website (optional)"
                 name="website"
                 type="url"
                 value={business.website}
@@ -1953,19 +1956,21 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
               />
 
               <Field
-                label="Business Description"
+                label="Business Description (optional)"
                 name="description"
                 value={business.description}
                 onChange={updateBusiness}
-                placeholder="Describe your business and what makes it unique"
+                placeholder="Describe your business and what makes it unique (optional)"
+                required={false}
               />
 
               <Field
-                label="Services (separate with commas)"
+                label="Services (optional — separate with commas)"
                 name="services"
                 value={business.services}
                 onChange={updateBusiness}
                 placeholder="e.g. Men's haircut, beard trim, styling"
+                required={false}
               />
 
               <Field
@@ -1984,7 +1989,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                 type="password"
                 value={business.password}
                 onChange={updateBusiness}
-                placeholder="At least 8 characters"
+                placeholder="At least 10 characters"
               />
 
               <Field
