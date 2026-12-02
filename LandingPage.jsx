@@ -664,7 +664,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL.replace(/\\/api$/i, "")}/api/businesses/register`, {
+      const response = await fetch(`${API_BASE_URL.replace(/\/api$/i, "")}/api/businesses/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -719,7 +719,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL.replace(/\\/api$/i, "")}/api/businesses/login`, {
+      const response = await fetch(`${API_BASE_URL.replace(/\/api$/i, "")}/api/businesses/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password: login.password }),
