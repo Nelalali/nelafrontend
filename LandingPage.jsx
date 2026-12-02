@@ -1204,13 +1204,49 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     }
 
     if (!skipBookingFlow && pendingBookingService) {
-      setBookingService(text);
+      let selected = bookingBusinessRecord;
+      if (!selected?.id) {
+        let matches = [];
+        try { matches = await lookupNelaBusinesses(text); }
+        catch (lookupError) { console.error("NELA service lookup:", lookupError); }
+        if (!matches.length) {
+          setBookingService(text);
+          setPendingBookingService(false);
+          setPendingBookingBusiness(true);
+          appendBookingAssistantMessage(text, "Δεν βρήκα ενεργή συνεργαζόμενη επιχείρηση που να αντιστοιχεί σε αυτή την υπηρεσία. Σε ποια επιχείρηση θέλεις να κλείσεις ραντεβού; Μπορείς να γράψεις κωδικό, όνομα ή περιοχή.");
+          return;
+        }
+        if (matches.length > 1) {
+          setBookingService(text);
+          setPendingBookingBusiness(true);
+          setPendingBookingService(false);
+          appendBookingAssistantMessage(text, "Βρήκα περισσότερες από μία επιχειρήσεις που ταιριάζουν. Γράψε τον κωδικό ή το όνομα της επιχείρησης που προτιμάς.");
+          return;
+        }
+        selected = matches[0];
+        setBookingBusinessRecord(selected);
+        setBookingBusiness(selected.businessName + " (" + selected.code + ")");
+      }
+
+      const normalizedService = text.toLocaleLowerCase("el-GR");
+      const matchedService = (selected.services || []).find((item) =>
+        normalizedService === String(item).toLocaleLowerCase("el-GR") ||
+        normalizedService.includes(String(item).toLocaleLowerCase("el-GR")) ||
+        String(item).toLocaleLowerCase("el-GR").includes(normalizedService)
+      );
+      if (!matchedService) {
+        const choices = (selected.services || []).join(", ");
+        appendBookingAssistantMessage(text, "Η υπηρεσία δεν βρέθηκε ακριβώς στον κατάλογο της " + selected.businessName + ". " + (choices ? "Διαθέσιμες υπηρεσίες: " + choices + ". " : "") + "Ποια από αυτές θέλεις;");
+        setPendingBookingService(true);
+        return;
+      }
+
+      setBookingService(matchedService);
       setBookingNeedsServiceDetail(false);
       setPendingBookingService(false);
-      const userMessage = { id:createId(), role:"user", content:text, timestamp:new Date().toISOString(), clientId:currentUser.id };
-      const assistantMessage = { id:createId(), role:"assistant", content:"Τέλεια! Διάλεξε τώρα την ημέρα και την ώρα που σε εξυπηρετεί από το ημερολόγιο.", timestamp:new Date().toISOString(), clientId:currentUser.id };
-      saveChatHistory([...chatMessages,userMessage,assistantMessage]);
+      appendBookingAssistantMessage(text, "Τέλεια! Επιλέχθηκε η " + selected.businessName + " (" + selected.code + ") και η υπηρεσία " + matchedService + ". Διάλεξε τώρα ημέρα και ώρα από το ημερολόγιο.");
       setShowBookingPicker(true);
+      setRemoteAvailability({});
       setSelectedBookingDate("");
       setSelectedBookingTime("");
       setBookingMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));
