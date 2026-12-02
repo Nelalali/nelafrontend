@@ -2,11 +2,19 @@ import { useEffect, useMemo, useState } from "react";
 import { NELA_MARK_DATA } from "./NelaLogo.js";
 import "./Admin.css";
 
-const SUPPORT_ENDPOINT = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "").replace(/\/chat$/i, "") + "/support";
+const API_BASE_URL = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "https://nela-backend-1kre.onrender.com").replace(/\/+$/, "").replace(/\/chat$/i, "").replace(/\/api$/i, "");
+const SUPPORT_ENDPOINT = API_BASE_URL + "/support";
+async function ownerApi(path, options = {}) {
+  const token=localStorage.getItem("nelaBusinessToken");
+  const response=await fetch(API_BASE_URL+path,{...options,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(options.headers||{})}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.message||data.error||"Η ενέργεια δεν ολοκληρώθηκε.");
+  return data;
+}
 
 const KEYS = { bookings: "nelaBookings", clients: "nelaClients", settings: "nelaBusinessSettings" };
 const initialSettings = { businessName: "NELA", businessType: "Beauty & wellness", timezone: "Europe/Athens", description: "Premium AI receptionist", services: [{ id: 1, name: "Κούρεμα", price: 20, duration: 30 }, { id: 2, name: "Balayage", price: 80, duration: 120 }, { id: 3, name: "Χτένισμα", price: 25, duration: 45 }], openingHours: { monday: "09:00-18:00", tuesday: "09:00-18:00", wednesday: "09:00-18:00", thursday: "09:00-20:00", friday: "09:00-20:00", saturday: "09:00-15:00", sunday: "Κλειστά" } };
-const navItems = [{ id: "overview", label: "Επισκόπηση", icon: "◫" }, { id: "appointments", label: "Ραντεβού", icon: "▦" }, { id: "calendar", label: "Ημερολόγιο", icon: "▣" }, { id: "cancellations", label: "Ακυρώσεις", icon: "↶" }, { id: "clients", label: "Πελάτες", icon: "♙" }, { id: "analytics", label: "Αναλυτικά", icon: "⌁" }, { id: "services", label: "Υπηρεσίες", icon: "✦" }, { id: "settings", label: "Ρυθμίσεις", icon: "⚙" }];
+const navItems = [{ id: "overview", label: "Επισκόπηση", icon: "◫" }, { id: "appointments", label: "Ραντεβού", icon: "▦" }, { id: "calendar", label: "Ημερολόγιο", icon: "▣" }, { id: "cancellations", label: "Ακυρώσεις", icon: "↶" }, { id: "clients", label: "Πελάτες", icon: "♙" }, { id: "analytics", label: "Αναλυτικά", icon: "⌁" }, { id: "services", label: "Υπηρεσίες", icon: "✦" }, { id: "staff", label: "Ομάδα", icon: "♧" }, { id: "subscription", label: "Συνδρομή", icon: "◇" }, { id: "settings", label: "Ρυθμίσεις", icon: "⚙" }];
 
 function read(key, fallback) { try { const value = JSON.parse(localStorage.getItem(key) || "null"); return value ?? fallback; } catch { return fallback; } }
 function write(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
@@ -30,11 +38,48 @@ export default function Admin() {
   const [editingService, setEditingService] = useState(null);
   const [serviceForm, setServiceForm] = useState({ name: "", price: "", duration: "30" });
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [staff,setStaff]=useState([]);
+  const [blocks,setBlocks]=useState([]);
+  const [subscription,setSubscription]=useState(null);
+  const [staffName,setStaffName]=useState("");
+  const [staffEmail,setStaffEmail]=useState("");
+  const [blockDate,setBlockDate]=useState(new Date().toISOString().slice(0,10));
+  const [blockStartTime,setBlockStartTime]=useState("09:00");
+  const [blockEndTime,setBlockEndTime]=useState("18:00");
+  const [blockEmployee,setBlockEmployee]=useState("");
+  const [loadingRemote,setLoadingRemote]=useState(true);
+
   const [supportOpen, setSupportOpen] = useState(false);
   const [supportInput, setSupportInput] = useState("");
   const [supportSending, setSupportSending] = useState(false);
   const [supportMessages, setSupportMessages] = useState([{ role: "assistant", text: "Γεια σου! Είμαι η NELA Support AI. Μπορώ να σε βοηθήσω με το dashboard, τις κρατήσεις, τις υπηρεσίες και τις ρυθμίσεις σου. Τι θα ήθελες να μάθεις;" }]);
 
+  useEffect(() => {
+    let cancelled=false;
+    (async()=>{
+      try{
+        const [businessData,bookingData,blockData,staffData,subData]=await Promise.all([
+          ownerApi("/api/businesses/me"),ownerApi("/api/owner/bookings"),ownerApi("/api/owner/availability-blocks"),ownerApi("/api/owner/staff"),ownerApi("/api/owner/subscription")
+        ]);
+        if(cancelled)return;
+        const b=businessData.business||{};
+        const services=Array.isArray(b.services)?b.services.map((s,i)=>typeof s==="string"?{id:i+1,name:s,price:0,duration:30}:{id:s.id??i+1,name:s.name||"Υπηρεσία",price:Number(s.price)||0,duration:Number(s.duration)||30}):[];
+        setSettings(s=>({...s,businessName:b.display_name||s.businessName,businessType:b.category||s.businessType,description:b.description||s.description,services:services.length?services:s.services,openingHours:b.opening_hours||s.openingHours}));
+        const mapped=(bookingData.bookings||[]).map(x=>{
+          const start=new Date(x.starts_at),service=services.find(s=>s.name===x.service_name);
+          return {id:x.id,name:x.customer_name,phone:x.customer_phone||"",email:x.customer_email||"",service:x.service_name,employee:x.employee_name||"",
+            date:start.toLocaleDateString("en-CA",{timeZone:"Europe/Athens"}),
+            time:start.toLocaleTimeString("en-GB",{timeZone:"Europe/Athens",hour:"2-digit",minute:"2-digit"}),
+            duration:Math.max(15,(new Date(x.ends_at)-start)/60000),price:service?.price||0,status:x.status,createdAt:x.created_at};
+        });
+        setBookings(mapped);const unique=new Map();
+        mapped.forEach(x=>{const key=(x.email||x.phone||x.name).toLowerCase();if(!unique.has(key))unique.set(key,{id:key,name:x.name,email:x.email,phone:x.phone,visits:1,lastVisit:x.date});else unique.get(key).visits++;});
+        setClients([...unique.values()]);setBlocks(blockData.blocks||[]);setStaff(staffData.staff||[]);setSubscription(subData);
+      }catch(error){if(!cancelled)setToast("Σφάλμα φόρτωσης βάσης: "+error.message);}
+      finally{if(!cancelled)setLoadingRemote(false);}
+    })();
+    return()=>{cancelled=true;};
+  }, []);
   useEffect(() => { write(KEYS.bookings, bookings); }, [bookings]);
   useEffect(() => { write(KEYS.clients, clients); }, [clients]);
   useEffect(() => { write(KEYS.settings, settings); }, [settings]);
@@ -48,13 +93,37 @@ export default function Admin() {
   const revenue = activeBookings.reduce((sum, b) => sum + Number(b.price ?? b.servicePrice ?? settings.services?.find((s) => s.name === b.service)?.price ?? 0), 0);
   const filteredBookings = useMemo(() => bookings.filter((b) => [getName(b), b.phone, b.email, b.service, b.status].join(" ").toLowerCase().includes(search.toLowerCase())), [bookings, search]);
 
-  function updateBooking(id, patch) { setBookings((old) => old.map((b) => String(b.id) === String(id) ? { ...b, ...patch, updatedAt: new Date().toISOString() } : b)); setToast("Το ραντεβού ενημερώθηκε."); }
-  function cancelBooking(b) { updateBooking(b.id, { status: "cancelled", cancelled: true, cancelledAt: new Date().toISOString() }); }
-  function deleteBooking(b) { if (!window.confirm(`Να διαγραφεί οριστικά το ραντεβού του/της ${getName(b)};`)) return; setBookings((old) => old.filter((item) => String(item.id) !== String(b.id))); setToast("Το ραντεβού διαγράφηκε."); }
-  function logout() { localStorage.removeItem("nelaBusinessUser"); window.location.replace("/"); }
-  function saveService(e) { e.preventDefault(); const name = serviceForm.name.trim(); const price = Number(serviceForm.price); const duration = Number(serviceForm.duration); if (!name || !Number.isFinite(price) || price < 0 || !Number.isFinite(duration) || duration < 5) { setToast("Έλεγξε όνομα, τιμή και διάρκεια."); return; } const list = [...(settings.services || [])]; if (editingService !== null) { const old = list.findIndex((s) => String(s.id) === String(editingService)); if (old >= 0) list[old] = { ...list[old], name, price, duration }; } else list.push({ id: Date.now(), name, price, duration }); setSettings((s) => ({ ...s, services: list })); setServiceForm({ name: "", price: "", duration: "30" }); setEditingService(null); setShowServiceForm(false); setToast("Η υπηρεσία αποθηκεύτηκε."); }
+  async function updateBooking(id,patch){
+    try{if(patch.status)await ownerApi("/api/owner/bookings/"+encodeURIComponent(id)+"/status",{method:"PATCH",body:JSON.stringify({status:patch.status})});
+      setBookings(old=>old.map(x=>String(x.id)===String(id)?{...x,...patch,updatedAt:new Date().toISOString()}:x));setToast("Το ραντεβού ενημερώθηκε στη βάση δεδομένων.");
+    }catch(error){setToast("Σφάλμα ενημέρωσης: "+error.message);}
+  }
+  function cancelBooking(b){updateBooking(b.id,{status:"cancelled",cancelled:true,cancelledAt:new Date().toISOString()});}
+  function deleteBooking(b){if(!window.confirm("Να ακυρωθεί το ραντεβού του/της "+getName(b)+";"))return;cancelBooking(b);}
+  function logout(){localStorage.removeItem("nelaBusinessUser");localStorage.removeItem("nelaBusinessToken");window.location.replace("/");}
+  async function saveService(e){
+    e.preventDefault();const name=serviceForm.name.trim(),price=Number(serviceForm.price),duration=Number(serviceForm.duration);
+    if(!name||!Number.isFinite(price)||price<0||!Number.isFinite(duration)||duration<5){setToast("Έλεγξε όνομα, τιμή και διάρκεια.");return;}
+    const list=[...(settings.services||[])];
+    if(editingService!==null){const i=list.findIndex(x=>String(x.id)===String(editingService));if(i>=0)list[i]={...list[i],name,price,duration};}else list.push({id:Date.now(),name,price,duration});
+    try{await ownerApi("/api/owner/business",{method:"PUT",body:JSON.stringify({businessName:settings.businessName,description:settings.description,services:list,openingHours:settings.openingHours})});
+      setSettings(s=>({...s,services:list}));setServiceForm({name:"",price:"",duration:"30"});setEditingService(null);setShowServiceForm(false);setToast("Η υπηρεσία αποθηκεύτηκε στη βάση.");
+    }catch(error){setToast("Δεν αποθηκεύτηκε: "+error.message);}
+  }
+  async function addStaff(e){e.preventDefault();if(!staffName.trim())return;try{const d=await ownerApi("/api/owner/staff",{method:"POST",body:JSON.stringify({fullName:staffName.trim(),email:staffEmail.trim()})});setStaff(old=>[...old,d.staff]);setStaffName("");setStaffEmail("");setToast("Ο υπάλληλος προστέθηκε.");}catch(error){setToast(error.message);}}
+  async function removeStaff(id){try{await ownerApi("/api/owner/staff/"+id,{method:"DELETE"});setStaff(old=>old.filter(x=>String(x.id)!==String(id)));}catch(error){setToast(error.message);}}
+  async function addBlock(e){e.preventDefault();const start=new Date(blockDate+"T"+blockStartTime+":00"),end=new Date(blockDate+"T"+blockEndTime+":00");if(end<=start){setToast("Η λήξη πρέπει να είναι μετά την έναρξη.");return;}try{const d=await ownerApi("/api/owner/availability-blocks",{method:"POST",body:JSON.stringify({startsAt:start.toISOString(),endsAt:end.toISOString(),employeeName:blockEmployee,reason:"Αποκλεισμός από το ημερολόγιο"})});setBlocks(old=>[...old,d.block]);setToast("Το διάστημα αποκλείστηκε.");}catch(error){setToast("Δεν έγινε ο αποκλεισμός: "+error.message);}}
+  async function removeBlock(id){try{await ownerApi("/api/owner/availability-blocks/"+id,{method:"DELETE"});setBlocks(old=>old.filter(x=>String(x.id)!==String(id)));}catch(error){setToast(error.message);}}
   function editService(service) { setEditingService(service.id); setServiceForm({ name: service.name, price: String(service.price ?? 0), duration: String(service.duration ?? 30) }); setShowServiceForm(true); }
-  function deleteService(id) { const service = settings.services.find((s) => String(s.id) === String(id)); if (!window.confirm(`Να διαγραφεί η υπηρεσία «${service?.name || ""}»;`)) return; setSettings((s) => ({ ...s, services: s.services.filter((item) => String(item.id) !== String(id)) })); setToast("Η υπηρεσία διαγράφηκε."); }
+  async function deleteService(id) {
+    const service=settings.services.find(s=>String(s.id)===String(id));
+    if(!window.confirm(`Να διαγραφεί η υπηρεσία «${service?.name||""}»;`))return;
+    const list=settings.services.filter(item=>String(item.id)!==String(id));
+    try{
+      await ownerApi("/api/owner/business",{method:"PUT",body:JSON.stringify({businessName:settings.businessName,description:settings.description,services:list,openingHours:settings.openingHours})});
+      setSettings(s=>({...s,services:list}));setToast("Η υπηρεσία διαγράφηκε από τη βάση δεδομένων.");
+    }catch(error){setToast("Δεν διαγράφηκε: "+error.message);}
+  }
   function exportBookings() { const rows = [["Όνομα", "Τηλέφωνο", "Υπηρεσία", "Ημερομηνία", "Ώρα", "Κατάσταση", "Τιμή"], ...bookings.map((b) => [getName(b), b.phone || "", b.service || "", dateLabel(getBookingDate(b)), timeLabel(b.time || getBookingDate(b)), statusText(getStatus(b)), Number(b.price ?? b.servicePrice ?? 0)])]; const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n"); const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `nela-bookings-${todayKey}.csv`; a.click(); URL.revokeObjectURL(url); }
 
   return <div className="admin-app">
@@ -77,12 +146,59 @@ export default function Admin() {
           <section className="panel side-panel"><div className="panel-heading"><div><h2>Γρήγορη εικόνα</h2><p>Η κατάσταση του workspace.</p></div><span className="live-tag"><i /> LIVE</span></div><div className="health-row"><span className="health-icon">✦</span><div><b>AI Receptionist</b><small>Διαχείριση συνομιλιών</small></div><span className="health-pill">Έτοιμο</span></div><div className="health-row"><span className="health-icon">▦</span><div><b>Υπηρεσίες</b><small>{(settings.services || []).length} ενεργές υπηρεσίες</small></div><button className="mini-link" onClick={() => setPage("services")}>Ρύθμιση</button></div><div className="health-row"><span className="health-icon">◷</span><div><b>Ωράριο λειτουργίας</b><small>Δες τις ώρες της επιχείρησης</small></div><button className="mini-link" onClick={() => setPage("settings")}>Άνοιγμα</button></div><div className="tip-card"><span>✧ NELA TIP</span><p>Κράτα τις υπηρεσίες και το ωράριο ενημερωμένα, ώστε οι απαντήσεις προς τους πελάτες να είναι πιο ακριβείς.</p><button onClick={() => setPage("settings")}>Ενημέρωση επιχείρησης →</button></div></section></div>
         </>}
         {page === "appointments" && <PageTitle kicker="BOOKING MANAGEMENT" title="Ραντεβού" description="Δες, αναζήτησε και διαχειρίσου τις κρατήσεις σου." action={<button className="admin-btn secondary" onClick={exportBookings}>↓ Εξαγωγή CSV</button>}><section className="panel"><div className="panel-heading"><div><h2>Όλες οι κρατήσεις</h2><p>{filteredBookings.length} καταχωρήσεις</p></div><input className="search-input" placeholder="Αναζήτηση πελάτη, υπηρεσίας…" value={search} onChange={(e) => setSearch(e.target.value)} /></div>{filteredBookings.length ? <div className="table-wrap"><table><thead><tr><th>ΠΕΛΑΤΗΣ</th><th>ΥΠΗΡΕΣΙΑ</th><th>ΗΜΕΡΟΜΗΝΙΑ / ΩΡΑ</th><th>ΤΙΜΗ</th><th>ΚΑΤΑΣΤΑΣΗ</th><th>ΕΝΕΡΓΕΙΕΣ</th></tr></thead><tbody>{filteredBookings.map((b, i) => <tr key={b.id ?? i}><td><div className="customer-cell"><span className="customer-avatar">{getName(b).slice(0, 1).toUpperCase()}</span><span><b>{getName(b)}</b><small>{b.phone || b.email || "—"}</small></span></div></td><td>{b.service || "—"}</td><td><b>{dateLabel(getBookingDate(b))}</b><small className="cell-sub">{timeLabel(b.time || getBookingDate(b))}</small></td><td>{money(b.price ?? b.servicePrice ?? settings.services?.find((s) => s.name === b.service)?.price)}</td><td><Status status={getStatus(b)} /></td><td><div className="row-actions">{!isCancelled(b) && <button className="tiny-action" onClick={() => cancelBooking(b)}>Ακύρωση</button>}<button className="tiny-action danger" onClick={() => deleteBooking(b)}>Διαγραφή</button></div></td></tr>)}</tbody></table></div> : <Empty icon="⌕" title="Δεν βρέθηκαν ραντεβού" text="Δοκίμασε διαφορετική αναζήτηση ή περίμενε την πρώτη κράτηση." />}</section></PageTitle>}
-        {page === "calendar" && <PageTitle kicker="SCHEDULE" title="Ημερολόγιο" description="Προβολή κρατήσεων ανά ημερομηνία."><section className="panel calendar-panel"><div className="calendar-toolbar"><label>Επίλεξε ημέρα <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} /></label><span>{bookings.filter((b) => !isCancelled(b) && String(getBookingDate(b)).slice(0, 10) === selectedDate).length} ραντεβού</span></div>{bookings.filter((b) => !isCancelled(b) && String(getBookingDate(b)).slice(0, 10) === selectedDate).sort((a, b) => String(a.time || "").localeCompare(String(b.time || ""))).map((b, i) => <div className="calendar-event" key={b.id ?? i}><div className="event-time">{timeLabel(b.time || getBookingDate(b))}</div><div className="event-marker" /><div className="event-info"><b>{b.service || "Ραντεβού"}</b><span>{getName(b)} · {b.phone || "Χωρίς τηλέφωνο"}</span></div><Status status={getStatus(b)} /><button className="tiny-action" onClick={() => setPage("appointments")}>Λεπτομέρειες</button></div>)}{!bookings.some((b) => !isCancelled(b) && String(getBookingDate(b)).slice(0, 10) === selectedDate) && <Empty icon="▣" title="Ελεύθερη ημέρα" text="Δεν υπάρχουν καταχωρημένα ραντεβού για αυτή την ημερομηνία." />}</section></PageTitle>}
+        {page === "calendar" && <PageTitle kicker="SCHEDULE" title="Ημερολόγιο" description="Προβολή κρατήσεων και διαχείριση διαθεσιμότητας από τη βάση δεδομένων.">
+          <section className="panel calendar-panel">
+            <div className="calendar-toolbar"><label>Επίλεξε ημέρα <input type="date" value={selectedDate} onChange={(e)=>setSelectedDate(e.target.value)} /></label><span>{bookings.filter(b=>!isCancelled(b)&&String(getBookingDate(b)).slice(0,10)===selectedDate).length} ραντεβού</span></div>
+            {bookings.filter(b=>!isCancelled(b)&&String(getBookingDate(b)).slice(0,10)===selectedDate).sort((x,y)=>String(x.time||"").localeCompare(String(y.time||""))).map((b,i)=><div className="calendar-event" key={b.id??i}><div className="event-time">{timeLabel(b.time||getBookingDate(b))}</div><div className="event-marker"/><div className="event-info"><b>{b.service||"Ραντεβού"}</b><span>{getName(b)} · {b.phone||"Χωρίς τηλέφωνο"}</span></div><Status status={getStatus(b)}/><button className="tiny-action" onClick={()=>setPage("appointments")}>Λεπτομέρειες</button></div>)}
+            {!bookings.some(b=>!isCancelled(b)&&String(getBookingDate(b)).slice(0,10)===selectedDate)&&<Empty icon="▣" title="Ελεύθερη ημέρα" text="Δεν υπάρχουν καταχωρημένα ραντεβού για αυτή την ημερομηνία."/>}
+          </section>
+          <section className="panel" style={{marginTop:18}}>
+            <div className="panel-heading"><div><h2>Αποκλεισμός διαθεσιμότητας</h2><p>Κλείσε ολόκληρη ημέρα, συγκεκριμένες ώρες ή μόνο έναν υπάλληλο.</p></div></div>
+            <form className="service-form" onSubmit={addBlock}>
+              <label>Ημερομηνία<input type="date" required value={blockDate} onChange={e=>setBlockDate(e.target.value)}/></label>
+              <label>Από<input type="time" required value={blockStartTime} onChange={e=>setBlockStartTime(e.target.value)}/></label>
+              <label>Έως<input type="time" required value={blockEndTime} onChange={e=>setBlockEndTime(e.target.value)}/></label>
+              <label>Υπάλληλος<select value={blockEmployee} onChange={e=>setBlockEmployee(e.target.value)}><option value="">Όλη η επιχείρηση</option>{staff.filter(x=>x.active).map(x=><option key={x.id} value={x.full_name}>{x.full_name}</option>)}</select></label>
+              <button className="admin-btn primary" type="submit">Αποκλεισμός ωρών</button>
+            </form>
+            <div className="table-wrap"><table><thead><tr><th>ΗΜΕΡΟΜΗΝΙΑ</th><th>ΩΡΕΣ</th><th>ΥΠΑΛΛΗΛΟΣ</th><th/></tr></thead><tbody>
+              {blocks.map(block=><tr key={block.id}><td>{dateLabel(block.starts_at)}</td><td>{timeLabel(block.starts_at)} – {timeLabel(block.ends_at)}</td><td>{block.employee_name||"Όλη η επιχείρηση"}</td><td><button className="tiny-action danger" onClick={()=>removeBlock(block.id)}>Άρση</button></td></tr>)}
+              {!blocks.length&&<tr><td colSpan="4">Δεν υπάρχουν αποκλεισμένα διαστήματα.</td></tr>}
+            </tbody></table></div>
+          </section>
+        </PageTitle>}
         {page === "cancellations" && <PageTitle kicker="CANCELLATIONS" title="Ακυρώσεις" description="Ιστορικό ακυρωμένων ραντεβού."><section className="panel">{cancellations.length ? <div className="table-wrap"><table><thead><tr><th>ΠΕΛΑΤΗΣ</th><th>ΥΠΗΡΕΣΙΑ</th><th>ΗΜΕΡΟΜΗΝΙΑ</th><th>ΚΑΤΑΣΤΑΣΗ</th><th /></tr></thead><tbody>{cancellations.map((b, i) => <tr key={b.id ?? i}><td><b>{getName(b)}</b><small className="cell-sub">{b.phone || "—"}</small></td><td>{b.service || "—"}</td><td>{dateLabel(getBookingDate(b))}</td><td><Status status={getStatus(b)} /></td><td><button className="tiny-action" onClick={() => updateBooking(b.id, { status: "confirmed", cancelled: false, cancelledAt: null })}>Επαναφορά</button></td></tr>)}</tbody></table></div> : <Empty icon="↶" title="Καμία ακύρωση" text="Οι ακυρωμένες κρατήσεις θα εμφανιστούν σε αυτή τη σελίδα." />}</section></PageTitle>}
-        {page === "clients" && <PageTitle kicker="CUSTOMER RELATIONSHIPS" title="Πελάτες" description="Τοπικά αποθηκευμένα προφίλ πελατών και στοιχεία επικοινωνίας."><section className="panel"><div className="panel-heading"><div><h2>Πελατολόγιο</h2><p>{clients.length} αποθηκευμένοι πελάτες</p></div><input className="search-input" placeholder="Αναζήτηση πελάτη…" value={search} onChange={(e) => setSearch(e.target.value)} /></div>{clients.filter((c) => [c.firstName, c.lastName, c.name, c.email, c.phone].join(" ").toLowerCase().includes(search.toLowerCase())).length ? <div className="table-wrap"><table><thead><tr><th>ΠΕΛΑΤΗΣ</th><th>ΕΠΙΚΟΙΝΩΝΙΑ</th><th>ΕΠΙΣΚΕΨΕΙΣ</th><th>ΤΕΛΕΥΤΑΙΑ ΕΠΙΣΚΕΨΗ</th></tr></thead><tbody>{clients.filter((c) => [c.firstName, c.lastName, c.name, c.email, c.phone].join(" ").toLowerCase().includes(search.toLowerCase())).map((c, i) => <tr key={c.id ?? i}><td><div className="customer-cell"><span className="customer-avatar">{String(c.firstName || c.name || "Π").slice(0, 1).toUpperCase()}</span><span><b>{[c.firstName, c.lastName].filter(Boolean).join(" ") || c.name || "Πελάτης"}</b><small>Μέλος από {dateLabel(c.createdAt || c.firstVisit)}</small></span></div></td><td>{c.email || "—"}<small className="cell-sub">{c.phone || "—"}</small></td><td>{c.visits ?? c.appointments?.length ?? c.bookingHistory?.length ?? 0}</td><td>{dateLabel(c.lastVisit || c.updatedAt)}</td></tr>)}</tbody></table></div> : <Empty icon="♙" title="Δεν υπάρχουν πελάτες ακόμη" text="Οι πελάτες θα προστεθούν καθώς χρησιμοποιούν τη NELA." />}</section></PageTitle>}
+        {page === "clients" && <PageTitle kicker="CUSTOMER RELATIONSHIPS" title="Πελάτες" description="Πελάτες που έχουν πραγματοποιήσει κρατήσεις στην επιχείρησή σου."><section className="panel"><div className="panel-heading"><div><h2>Πελατολόγιο</h2><p>{clients.length} αποθηκευμένοι πελάτες</p></div><input className="search-input" placeholder="Αναζήτηση πελάτη…" value={search} onChange={(e) => setSearch(e.target.value)} /></div>{clients.filter((c) => [c.firstName, c.lastName, c.name, c.email, c.phone].join(" ").toLowerCase().includes(search.toLowerCase())).length ? <div className="table-wrap"><table><thead><tr><th>ΠΕΛΑΤΗΣ</th><th>ΕΠΙΚΟΙΝΩΝΙΑ</th><th>ΕΠΙΣΚΕΨΕΙΣ</th><th>ΤΕΛΕΥΤΑΙΑ ΕΠΙΣΚΕΨΗ</th></tr></thead><tbody>{clients.filter((c) => [c.firstName, c.lastName, c.name, c.email, c.phone].join(" ").toLowerCase().includes(search.toLowerCase())).map((c, i) => <tr key={c.id ?? i}><td><div className="customer-cell"><span className="customer-avatar">{String(c.firstName || c.name || "Π").slice(0, 1).toUpperCase()}</span><span><b>{[c.firstName, c.lastName].filter(Boolean).join(" ") || c.name || "Πελάτης"}</b><small>Μέλος από {dateLabel(c.createdAt || c.firstVisit)}</small></span></div></td><td>{c.email || "—"}<small className="cell-sub">{c.phone || "—"}</small></td><td>{c.visits ?? c.appointments?.length ?? c.bookingHistory?.length ?? 0}</td><td>{dateLabel(c.lastVisit || c.updatedAt)}</td></tr>)}</tbody></table></div> : <Empty icon="♙" title="Δεν υπάρχουν πελάτες ακόμη" text="Οι πελάτες θα προστεθούν καθώς χρησιμοποιούν τη NELA." />}</section></PageTitle>}
         {page === "analytics" && <PageTitle kicker="BUSINESS INTELLIGENCE" title="Αναλυτικά" description="Βασικά στοιχεία από τις κρατήσεις που είναι αποθηκευμένες σε αυτή τη συσκευή."><div className="metric-grid"><Metric label="ΚΡΑΤΗΣΕΙΣ" value={bookings.length} icon="▦" detail="Συνολικά" /><Metric label="ΕΝΕΡΓΕΣ" value={activeBookings.length} icon="✓" detail="Εκτός ακυρώσεων" /><Metric label="ΑΚΥΡΩΣΕΙΣ" value={cancellations.length} icon="↶" detail="Ιστορικό ακυρώσεων" /><Metric label="ΕΚΤΙΜΩΜΕΝΑ ΕΣΟΔΑ" value={money(revenue)} icon="€" detail="Με βάση τις καταχωρημένες τιμές" /></div><section className="panel analytics-panel"><div className="panel-heading"><div><h2>Δημοφιλείς υπηρεσίες</h2><p>Κατανομή υπηρεσιών βάσει καταχωρημένων κρατήσεων.</p></div></div>{(settings.services || []).map((s) => { const count = activeBookings.filter((b) => b.service === s.name).length; const max = Math.max(1, ...settings.services.map((item) => activeBookings.filter((b) => b.service === item.name).length)); return <div className="service-stat" key={s.id}><div><b>{s.name}</b><span>{count} κρατήσεις</span></div><div className="bar-track"><div className="bar-fill" style={{ width: `${count / max * 100}%` }} /></div><strong>{count}</strong></div>; })}{!(settings.services || []).length && <Empty title="Δεν υπάρχουν υπηρεσίες" text="Πρόσθεσε υπηρεσίες για να δεις αναλυτικά στοιχεία." />}</section></PageTitle>}
         {page === "services" && <PageTitle kicker="SERVICE CATALOG" title="Υπηρεσίες" description="Οργάνωσε το μενού υπηρεσιών, τις τιμές και τις διάρκειες."><section className="panel"><div className="panel-heading"><div><h2>Κατάλογος υπηρεσιών</h2><p>{(settings.services || []).length} υπηρεσίες</p></div><button className="admin-btn primary" onClick={() => { setEditingService(null); setServiceForm({ name: "", price: "", duration: "30" }); setShowServiceForm((v) => !v); }}>{showServiceForm ? "Κλείσιμο" : "+ Νέα υπηρεσία"}</button></div>{showServiceForm && <form className="service-form" onSubmit={saveService}><label>Όνομα υπηρεσίας<input required value={serviceForm.name} onChange={(e) => setServiceForm((f) => ({ ...f, name: e.target.value }))} placeholder="π.χ. Κούρεμα" /></label><label>Τιμή (€)<input required type="number" min="0" step="0.5" value={serviceForm.price} onChange={(e) => setServiceForm((f) => ({ ...f, price: e.target.value }))} placeholder="20" /></label><label>Διάρκεια (λεπτά)<input required type="number" min="5" step="5" value={serviceForm.duration} onChange={(e) => setServiceForm((f) => ({ ...f, duration: e.target.value }))} /></label><button className="admin-btn primary" type="submit">Αποθήκευση</button></form>}{(settings.services || []).length ? <div className="service-grid">{settings.services.map((s) => <article className="service-card" key={s.id}><div className="service-card-icon">✦</div><div className="service-card-title"><h3>{s.name}</h3><span>{s.duration} λεπτά</span></div><div className="service-card-price">{money(s.price)}</div><div className="service-card-actions"><button className="tiny-action" onClick={() => editService(s)}>Επεξεργασία</button><button className="tiny-action danger" onClick={() => deleteService(s.id)}>Διαγραφή</button></div></article>)}</div> : <Empty title="Δεν έχουν προστεθεί υπηρεσίες" text="Πρόσθεσε την πρώτη υπηρεσία σου." />}</section></PageTitle>}
-        {page === "settings" && <PageTitle kicker="WORKSPACE CONFIGURATION" title="Ρυθμίσεις επιχείρησης" description="Οι αλλαγές αποθηκεύονται σε αυτό το πρόγραμμα περιήγησης."><form className="panel settings-form" onSubmit={(e) => { e.preventDefault(); write(KEYS.settings, settings); setToast("Οι ρυθμίσεις αποθηκεύτηκαν."); }}><div className="panel-heading"><div><h2>Βασικά στοιχεία</h2><p>Πληροφορίες που περιγράφουν την επιχείρησή σου.</p></div><span className="saved-label">● Αυτόματη αποθήκευση</span></div><label>Όνομα επιχείρησης<input value={settings.businessName || ""} onChange={(e) => setSettings((s) => ({ ...s, businessName: e.target.value }))} /></label><label>Κατηγορία επιχείρησης<input value={settings.businessType || ""} onChange={(e) => setSettings((s) => ({ ...s, businessType: e.target.value }))} /></label><label>Σύντομη περιγραφή<textarea rows="3" value={settings.description || ""} onChange={(e) => setSettings((s) => ({ ...s, description: e.target.value }))} /></label><div className="settings-divider" /><div className="panel-heading"><div><h2>Ωράριο λειτουργίας</h2><p>Χρησιμοποίησε μορφή 09:00-18:00 ή «Κλειστά».</p></div></div><div className="hours-grid">{[["monday","Δευτέρα"],["tuesday","Τρίτη"],["wednesday","Τετάρτη"],["thursday","Πέμπτη"],["friday","Παρασκευή"],["saturday","Σάββατο"],["sunday","Κυριακή"]].map(([key,label]) => <label key={key}>{label}<input value={settings.openingHours?.[key] || ""} onChange={(e) => setSettings((s) => ({ ...s, openingHours: { ...(s.openingHours || {}), [key]: e.target.value } }))} /></label>)}</div><div className="settings-footer"><span>Οι ρυθμίσεις αποθηκεύονται τοπικά και δεν συγχρονίζονται μεταξύ συσκευών.</span><button className="admin-btn primary" type="submit">Αποθήκευση ρυθμίσεων</button></div></form><div className="notice-card"><b>Σημαντικό για τη λειτουργία της NELA</b><p>Αυτή η έκδοση dashboard χρησιμοποιεί localStorage. Για χρήση από πολλές συσκευές/επιχειρήσεις, τα δεδομένα πρέπει να αποθηκεύονται και να ελέγχονται από το backend.</p></div></PageTitle>}
+        {page === "staff" && <PageTitle kicker="TEAM MANAGEMENT" title="Ομάδα" description="Διαχείριση υπαλλήλων που μπορούν να εξυπηρετούν ραντεβού.">
+          <section className="panel">
+            <div className="panel-heading"><div><h2>Προσθήκη υπαλλήλου</h2><p>Το όριο προσωπικού ελέγχεται από το ενεργό πακέτο.</p></div></div>
+            <form className="service-form" onSubmit={addStaff}>
+              <label>Ονοματεπώνυμο<input required value={staffName} onChange={e=>setStaffName(e.target.value)} placeholder="Όνομα υπαλλήλου"/></label>
+              <label>Email<input type="email" value={staffEmail} onChange={e=>setStaffEmail(e.target.value)} placeholder="employee@example.com"/></label>
+              <button className="admin-btn primary" type="submit">+ Προσθήκη</button>
+            </form>
+            <div className="table-wrap"><table><thead><tr><th>ΟΝΟΜΑ</th><th>EMAIL</th><th>ΚΑΤΑΣΤΑΣΗ</th><th/></tr></thead><tbody>
+              {staff.map(person=><tr key={person.id}><td><b>{person.full_name}</b></td><td>{person.email||"—"}</td><td>{person.active?"Ενεργός":"Ανενεργός"}</td><td><button className="tiny-action danger" onClick={()=>removeStaff(person.id)}>Διαγραφή</button></td></tr>)}
+              {!staff.length&&<tr><td colSpan="4">Δεν έχει προστεθεί προσωπικό.</td></tr>}
+            </tbody></table></div>
+          </section>
+        </PageTitle>}
+        {page === "subscription" && <PageTitle kicker="PLAN & USAGE" title="Συνδρομή" description="Η κατάσταση του πακέτου και η χρήση του workspace.">
+          <section className="panel">
+            {subscription?.subscription ? <>
+              <div className="panel-heading"><div><h2>{subscription.subscription.name} · {subscription.subscription.status}</h2><p>Δοκιμαστική περίοδος έως {dateLabel(subscription.subscription.trial_ends_at)}</p></div><span className="live-tag"><i/> {subscription.subscription.status}</span></div>
+              <div className="metric-grid">
+                <Metric label="ΚΡΑΤΗΣΕΙΣ / ΜΗΝΑ" value={subscription.usage?.booking||0} icon="▦" detail={"Όριο "+(subscription.subscription.limits?.monthlyBookings??"—")}/>
+                <Metric label="AI ΜΗΝΥΜΑΤΑ / ΜΗΝΑ" value={subscription.usage?.ai_message||0} icon="✦" detail={"Όριο "+(subscription.subscription.limits?.monthlyAiMessages??"—")}/>
+                <Metric label="ΥΠΑΛΛΗΛΟΙ" value={staff.filter(x=>x.active).length} icon="♧" detail={"Όριο "+(subscription.subscription.limits?.employees??"—")}/>
+              </div>
+              <p className="muted">Οι πληρωμές δεν είναι ενεργοποιημένες. Η διαχείριση πακέτων και χρεώσεων θα συνδεθεί σε επόμενο στάδιο.</p>
+            </>:<Empty title="Δεν βρέθηκε συνδρομή" text="Επικοινώνησε με την υποστήριξη NELA."/>}
+          </section>
+        </PageTitle>}
+        {page === "settings" && <PageTitle kicker="WORKSPACE CONFIGURATION" title="Ρυθμίσεις επιχείρησης" description="Οι αλλαγές συγχρονίζονται με την ασφαλή βάση δεδομένων της NELA."><form className="panel settings-form" onSubmit={async (e) => { e.preventDefault(); try { await ownerApi("/api/owner/business",{method:"PUT",body:JSON.stringify({businessName:settings.businessName,description:settings.description,services:settings.services,openingHours:settings.openingHours})}); write(KEYS.settings,settings); setToast("Οι ρυθμίσεις αποθηκεύτηκαν στη βάση."); } catch(error) { setToast("Δεν αποθηκεύτηκαν: "+error.message); } }}><div className="panel-heading"><div><h2>Βασικά στοιχεία</h2><p>Πληροφορίες που περιγράφουν την επιχείρησή σου.</p></div><span className="saved-label">● Αποθήκευση στη βάση</span></div><label>Όνομα επιχείρησης<input value={settings.businessName || ""} onChange={(e) => setSettings((s) => ({ ...s, businessName: e.target.value }))} /></label><label>Κατηγορία επιχείρησης<input value={settings.businessType || ""} onChange={(e) => setSettings((s) => ({ ...s, businessType: e.target.value }))} /></label><label>Σύντομη περιγραφή<textarea rows="3" value={settings.description || ""} onChange={(e) => setSettings((s) => ({ ...s, description: e.target.value }))} /></label><div className="settings-divider" /><div className="panel-heading"><div><h2>Ωράριο λειτουργίας</h2><p>Χρησιμοποίησε μορφή 09:00-18:00 ή «Κλειστά».</p></div></div><div className="hours-grid">{[["monday","Δευτέρα"],["tuesday","Τρίτη"],["wednesday","Τετάρτη"],["thursday","Πέμπτη"],["friday","Παρασκευή"],["saturday","Σάββατο"],["sunday","Κυριακή"]].map(([key,label]) => <label key={key}>{label}<input value={settings.openingHours?.[key] || ""} onChange={(e) => setSettings((s) => ({ ...s, openingHours: { ...(s.openingHours || {}), [key]: e.target.value } }))} /></label>)}</div><div className="settings-footer"><span>Οι ρυθμίσεις αποθηκεύονται στον ασφαλή χώρο της επιχείρησής σου και συγχρονίζονται μεταξύ συσκευών.</span><button className="admin-btn primary" type="submit">Αποθήκευση ρυθμίσεων</button></div></form><div className="notice-card"><b>Σημαντικό για τη λειτουργία της NELA</b><p>Οι κρατήσεις, οι υπηρεσίες, το ωράριο, οι αποκλεισμοί και οι υπάλληλοι συγχρονίζονται με το backend και ελέγχονται με δικαιώματα ιδιοκτήτη.</p></div></PageTitle>}
       </div>
       <div className="support-widget">
         {supportOpen && <section className="support-panel" aria-label="NELA AI Support">

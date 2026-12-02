@@ -18,7 +18,7 @@ const THEME_KEY = "nelaTheme";
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL ||
   import.meta.env.VITE_API_BASE_URL ||
-  (["localhost", "127.0.0.1"].includes(window.location.hostname) ? "http://localhost:3001" : "")
+  (["localhost", "127.0.0.1"].includes(window.location.hostname) ? "http://localhost:3001" : "https://nela-backend-1kre.onrender.com")
 ).replace(/\/+$/, "").replace(/\/chat$/i, "");
 
 const API_URL = API_BASE_URL ? `${API_BASE_URL}/chat` : null;
@@ -300,25 +300,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     email: "",
     password: "",
   });
+  const [recoveryEmail,setRecoveryEmail]=useState("");
+  const [recoveryAccountType,setRecoveryAccountType]=useState("customer");
+  const [resetToken,setResetToken]=useState("");
+  const [resetPassword,setResetPassword]=useState("");
+  const [resetPasswordConfirm,setResetPasswordConfirm]=useState("");
+
 
   const [currentUser, setCurrentUser] = useState(() => {
-    // Never trust a cached user object on its own. Resolve the session
-    // against an actual customer record before showing private account data.
-    const savedUser = readStorage(USER_KEY, null);
-    if (!savedUser?.id) return null;
-
-    const clients = readStorage(CLIENTS_KEY, []);
-    const matchingClient = Array.isArray(clients)
-      ? clients.find((client) => client.id === savedUser.id)
-      : null;
-
-    if (!matchingClient) {
-      localStorage.removeItem(USER_KEY);
-      localStorage.removeItem(ACTIVE_CLIENT_KEY);
-      return null;
-    }
-
-    return matchingClient;
+    const savedUser=readStorage(USER_KEY,null);
+    return savedUser?.id && localStorage.getItem("nelaCustomerToken") ? savedUser : null;
   });
 
   const [currentBusiness, setCurrentBusiness] = useState(() =>
@@ -357,6 +348,27 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   ======================================================= */
 
   useEffect(() => {
+    const params=new URLSearchParams(window.location.search);
+    const auth=params.get("auth"),token=params.get("token"),accountType=params.get("accountType")==="business"?"business":"customer";
+    if(!auth||!token)return;
+    setRecoveryAccountType(accountType);
+    if(auth==="verify_email"){
+      fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/auth/verify-email`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})})
+        .then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Verification failed.");setMessage("Your email has been verified. You can now sign in.");setMode(accountType==="business"?"business-login":"login");})
+        .catch(e=>setError(e.message||"Email verification failed."));
+    }else if(auth==="password_reset"){setResetToken(token);setMode("reset-password");}
+    window.history.replaceState({},document.title,window.location.pathname);
+  }, []);
+
+  useEffect(() => {
+    const legacy=readStorage(CLIENTS_KEY,[]);
+    if(Array.isArray(legacy)){
+      const safe=legacy.map(({password,...client})=>client);
+      writeStorage(CLIENTS_KEY,safe);
+    }
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch (error) {
@@ -376,32 +388,32 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   useEffect(() => {
     if (!currentUser?.id) return;
-
-    const clients = readStorage(CLIENTS_KEY, []);
-    const found = Array.isArray(clients)
-      ? clients.find((client) => client.id === currentUser.id)
-      : null;
-
-    if (!found) {
-      // Clear stale or orphaned sessions so the account and chat stay locked.
-      localStorage.removeItem(USER_KEY);
-      localStorage.removeItem(ACTIVE_CLIENT_KEY);
-      setCurrentUser(null);
-      setAppointments([]);
-      setClientMemory({});
+    const token=localStorage.getItem("nelaCustomerToken");
+    if(token){
+      setClientMemory(readStorage(MEMORY_KEY,{})[currentUser.id]||{});
       setChatMessages([]);
-      setMode("home");
+      fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customer/bookings`,{headers:{Authorization:"Bearer "+token}})
+        .then(r=>r.ok?r.json():Promise.reject(new Error("Could not load appointments")))
+        .then(data=>{
+          const mapped=(data.bookings||[]).map(b=>{const start=new Date(b.starts_at);return {
+            id:b.id,businessId:b.business_id,businessCode:b.public_code,businessName:b.business_name,
+            clientId:currentUser.id,customerName:b.customer_name,service:b.service_name,employee:b.employee_name||"",
+            date:start.toLocaleDateString("en-CA",{timeZone:"Europe/Athens"}),
+            time:start.toLocaleTimeString("en-GB",{timeZone:"Europe/Athens",hour:"2-digit",minute:"2-digit"}),
+            status:b.status,createdAt:b.created_at
+          };});
+          setAppointments(mapped);
+        }).catch(err=>console.error("NELA customer appointments:",err));
       return;
     }
-
-    setCurrentUser(found);
-    setAppointments(getClientAppointments(found));
-    setClientMemory(
-      readStorage(MEMORY_KEY, {})[found.id] ||
-        found.memory ||
-        {}
-    );
-    setChatMessages([]);
+    const clients=readStorage(CLIENTS_KEY,[]);
+    const found=Array.isArray(clients)?clients.find(client=>client.id===currentUser.id):null;
+    if(!found){
+      localStorage.removeItem(USER_KEY);localStorage.removeItem(ACTIVE_CLIENT_KEY);
+      setCurrentUser(null);setAppointments([]);setClientMemory({});setChatMessages([]);setMode("home");return;
+    }
+    setCurrentUser(found);setAppointments(getClientAppointments(found));
+    setClientMemory(readStorage(MEMORY_KEY,{})[found.id]||found.memory||{});setChatMessages([]);
   }, []);
 
   useEffect(() => {
@@ -420,21 +432,45 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   }, []);
 
   useEffect(() => {
-    if (!showBookingPicker || !bookingBusinessRecord?.id || !API_BASE_URL) return;
-    const monthKey = bookingMonth.getFullYear() + "-" + String(bookingMonth.getMonth() + 1).padStart(2, "0");
-    let cancelled = false;
-    fetch(API_BASE_URL + "/businesses/" + encodeURIComponent(bookingBusinessRecord.id) + "/availability?month=" + monthKey)
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error("Availability unavailable")))
-      .then((data) => {
-        if (cancelled || !Array.isArray(data.days)) return;
-        setRemoteAvailability((previous) => ({
-          ...previous,
-          ...Object.fromEntries(data.days.map((day) => [day.date, Array.isArray(day.slots) ? day.slots : []])),
-        }));
-      })
-      .catch((availabilityError) => console.error("NELA business availability:", availabilityError));
-    return () => { cancelled = true; };
-  }, [showBookingPicker, bookingBusinessRecord?.id, bookingMonth]);
+    if(!showBookingPicker||!bookingBusinessRecord?.code||!API_BASE_URL)return;
+    const from=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth(),1);
+    const to=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth()+1,1);
+    let cancelled=false;
+    const params=new URLSearchParams({from:from.toISOString(),to:to.toISOString()});
+    fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/businesses/${encodeURIComponent(bookingBusinessRecord.code)}/availability?${params}`)
+      .then(r=>r.ok?r.json():Promise.reject(new Error("Availability unavailable")))
+      .then(data=>{
+        if(cancelled)return;
+        const busy=Array.isArray(data.busy)?data.busy:[];
+        const services=bookingBusinessRecord.services||[];
+        const selected=services.find(s=>String(s.name||s).toLowerCase()===String(bookingService).toLowerCase());
+        const duration=Math.max(15,Number(selected?.duration)||30);
+        const hours=bookingBusinessRecord.openingHours||{};
+        const days={};
+        const cursor=new Date(from);
+        while(cursor<to){
+          const key=cursor.getFullYear()+"-"+String(cursor.getMonth()+1).padStart(2,"0")+"-"+String(cursor.getDate()).padStart(2,"0");
+          const dayName=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"][cursor.getDay()];
+          const opening=hours[dayName];
+          const match=typeof opening==="string"?opening.match(/(\\d{1,2}:\\d{2})\\s*[-–]\\s*(\\d{1,2}:\\d{2})/):null;
+          const slots=[];
+          if(match){
+            const toMinutes=v=>{const [h,m]=v.split(":").map(Number);return h*60+m;};
+            for(let minute=toMinutes(match[1]);minute+duration<=toMinutes(match[2]);minute+=30){
+              const slot=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
+              const start=new Date(cursor);start.setHours(Math.floor(minute/60),minute%60,0,0);
+              const end=new Date(start.getTime()+duration*60000);
+              if(start<=new Date())continue;
+              const overlap=busy.some(item=>new Date(item.starts_at)<end&&new Date(item.ends_at)>start);
+              if(!overlap)slots.push(slot);
+            }
+          }
+          days[key]=slots;cursor.setDate(cursor.getDate()+1);
+        }
+        setRemoteAvailability(days);
+      }).catch(err=>console.error("NELA business availability:",err));
+    return()=>{cancelled=true;};
+  },[showBookingPicker,bookingBusinessRecord?.code,bookingMonth,bookingService]);
 
   useEffect(() => {
     if (!chatLoading && mode === "chat") {
@@ -494,143 +530,84 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
      CUSTOMER REGISTRATION
   ======================================================= */
 
-  const registerCustomer = (event) => {
+  const registerCustomer = async (event) => {
     event.preventDefault();
-
-    setError("");
-    setMessage("");
-
-    const name = customer.name.trim();
-    const email = normalizeEmail(customer.email);
-
-    if (!name) {
-      setError("Please enter your full name.");
-      return;
-    }
-
-    if (!validEmail(email)) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-
-    if (customer.password.length < 8) {
-      setError("Your password must contain at least 8 characters.");
-      return;
-    }
-
-    if (customer.password !== customer.confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-
-    const clients = readStorage(CLIENTS_KEY, []);
-
-    const exists = clients.some(
-      (client) => normalizeEmail(client.email) === email
-    );
-
-    if (exists) {
-      setError("An account with this email already exists.");
-      return;
-    }
-
-    const newClient = {
-      id: createId(),
-      name,
-      firstName: name.split(" ")[0],
-      lastName: name.split(" ").slice(1).join(" "),
-      email,
-      password: customer.password,
-      appointments: [],
-      memory: {},
-      createdAt: new Date().toISOString(),
-    };
-
-    clients.push(newClient);
-
-    if (!writeStorage(CLIENTS_KEY, clients)) {
-      setError("Could not save your account. Please try again.");
-      return;
-    }
-
-    const publicUser = {
-      id: newClient.id,
-      name: newClient.name,
-      firstName: newClient.firstName,
-      lastName: newClient.lastName,
-      email: newClient.email,
-    };
-
-    writeStorage(USER_KEY, publicUser);
-    writeStorage(ACTIVE_CLIENT_KEY, newClient.id);
-
-    setCurrentUser(newClient);
-    setAppointments([]);
-    setClientMemory({});
-    setChatMessages([]);
-
-    setMessage("Your account has been created successfully.");
-
-    // Send newly registered customers through the main app router,
-    // so they see the same premium chat as returning customers.
-    window.location.assign("/");
+    setError(""); setMessage("");
+    const name=customer.name.trim(),email=normalizeEmail(customer.email);
+    if(!name||!validEmail(email)){setError("Please enter your full name and a valid email address.");return;}
+    if(customer.password.length<10){setError("Your password must contain at least 10 characters.");return;}
+    if(customer.password!==customer.confirmPassword){setError("Passwords do not match.");return;}
+    try{
+      const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customers/register`,{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({fullName:name,email,phone:customer.phone||"",password:customer.password})
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.message||({EMAIL_ALREADY_REGISTERED:"An account with this email already exists.",EMAIL_DELIVERY_NOT_CONFIGURED:"Email verification is not configured yet. Please contact NELA support."}[data.error]||"Could not create your account."));
+      setMessage("Account created. Check your email and verify your address before signing in.");
+      setMode("login");setLogin({email,password:""});setCustomer({name:"",email:"",phone:"",password:"",confirmPassword:""});
+    }catch(error){setError(error.message||"Could not connect to NELA.");}
   };
 
   /* =======================================================
      CUSTOMER LOGIN
   ======================================================= */
 
-  const loginCustomer = (event) => {
-    event.preventDefault();
+  /* =======================================================
+     CUSTOMER LOGIN
+  ======================================================= */
 
-    setError("");
-    setMessage("");
-
-    const email = normalizeEmail(login.email);
-    const clients = readStorage(CLIENTS_KEY, []);
-
-    const found = clients.find(
-      (client) =>
-        normalizeEmail(client.email) === email &&
-        client.password === login.password
-    );
-
-    if (!found) {
-      setError("Incorrect email or password.");
-      return;
-    }
-
-    const publicUser = {
-      id: found.id,
-      name: getClientName(found),
-      firstName: found.firstName,
-      lastName: found.lastName,
-      email: found.email,
-    };
-
-    writeStorage(USER_KEY, publicUser);
-    writeStorage(ACTIVE_CLIENT_KEY, found.id);
-
-    // Start every login with a clean visible conversation. Keep other clients' data.
-    const savedHistory = readStorage(HISTORY_KEY, []);
-    if (Array.isArray(savedHistory)) {
-      writeStorage(
-        HISTORY_KEY,
-        savedHistory.filter((item) => item && item.clientId && item.clientId !== found.id)
-      );
-    }
-
-    // Enter the premium chat immediately without returning to the public homepage.
-    setCurrentUser(found);
-    setAppointments(getClientAppointments(found));
-    setClientMemory(
-      readStorage(MEMORY_KEY, {})[found.id] || found.memory || {}
-    );
-    setChatMessages([]);
-    setLogin({ email: "", password: "" });
-    setMode("chat");
-    setMenuOpen(false);
+  const requestPasswordReset=async(event)=>{
+    event.preventDefault();setError("");setMessage("");
+    try{
+      const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/auth/forgot-password`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:normalizeEmail(recoveryEmail),accountType:recoveryAccountType==="business"?"business":"customer"})});
+      const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not send reset email.");
+      setMessage("If an account exists, password reset instructions have been sent to its email address.");
+    }catch(error){setError(error.message||"Password reset request failed.");}
   };
+  const submitNewPassword=async(event)=>{
+    event.preventDefault();setError("");setMessage("");
+    if(resetPassword.length<10){setError("Your new password must contain at least 10 characters.");return;}
+    if(resetPassword!==resetPasswordConfirm){setError("Passwords do not match.");return;}
+    try{
+      const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/auth/reset-password`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:resetToken,password:resetPassword})});
+      const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Password reset failed.");
+      setResetToken("");setResetPassword("");setResetPasswordConfirm("");setMessage("Your password has been updated. Please sign in.");setMode(recoveryAccountType==="business"?"business-login":"login");
+    }catch(error){setError(error.message||"Password reset failed.");}
+  };
+
+  const loginCustomer = async (event) => {
+    event.preventDefault();setError("");setMessage("");
+    const email=normalizeEmail(login.email);
+    try{
+      const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customers/login`,{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password:login.password})
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(({INVALID_CREDENTIALS:"Incorrect email or password.",EMAIL_NOT_VERIFIED:"Please verify your email before signing in.",TOO_MANY_ATTEMPTS:"Too many attempts. Try again later."}[data.error]||"Customer login failed."));
+      const user={id:data.customer.id,name:data.customer.fullName,firstName:data.customer.fullName?.split(" ")[0]||"",lastName:data.customer.fullName?.split(" ").slice(1).join(" ")||"",email:data.customer.email,phone:data.customer.phone||""};
+      writeStorage(USER_KEY,user);localStorage.setItem("nelaCustomerToken",data.token);
+      localStorage.removeItem(ACTIVE_CLIENT_KEY);
+      let customerBookings=[];
+      try{
+        const bookingsResponse=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customer/bookings`,{headers:{Authorization:"Bearer "+data.token}});
+        const bookingsData=await bookingsResponse.json().catch(()=>({}));
+        if(bookingsResponse.ok)customerBookings=(bookingsData.bookings||[]).map(b=>{const start=new Date(b.starts_at);return {
+          id:b.id,businessId:b.business_id,businessCode:b.public_code,businessName:b.business_name,clientId:user.id,
+          customerName:b.customer_name,service:b.service_name,employee:b.employee_name||"",
+          date:start.toLocaleDateString("en-CA",{timeZone:"Europe/Athens"}),
+          time:start.toLocaleTimeString("en-GB",{timeZone:"Europe/Athens",hour:"2-digit",minute:"2-digit"}),
+          status:b.status,createdAt:b.created_at
+        };});
+      }catch(loadError){console.error("Could not load customer bookings:",loadError);}
+      setCurrentUser(user);setAppointments(customerBookings);setClientMemory({});setChatMessages([]);
+      setLogin({email:"",password:""});setMode("chat");setMenuOpen(false);
+    }catch(error){setError(error.message||"Could not connect to NELA.");}
+  };
+
+  /* =======================================================
+     BUSINESS REGISTRATION
+  ======================================================= */
 
   /* =======================================================
      BUSINESS REGISTRATION
@@ -694,9 +671,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
         throw new Error(messages[data.error] || data.message || "Business registration failed. Please try again.");
       }
 
+      const verificationResponse = await fetch(`${API_BASE_URL.replace(/\/api$/i, "")}/api/auth/resend-verification`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, accountType: "business" })
+      });
+      const verificationData = await verificationResponse.json().catch(() => ({}));
       setLogin({ email, password: "" });
       setBusiness((previous) => ({ ...previous, password: "", confirmPassword: "" }));
-      setMessage(`Your registration is saved for review. Your NELA Business Code is ${data.business?.code || "being assigned"}. You can log in after this step.`);
+      setMessage(verificationResponse.ok
+        ? `Your registration is saved for review. Business Code: ${data.business?.code || "pending"}. Check your email to verify your account before logging in.`
+        : "Your registration is saved, but email delivery is not configured. Please contact NELA support to verify your account.");
       setMode("business-login");
     } catch (registrationError) {
       setError(registrationError.message || "Could not connect to NELA. Please try again.");
@@ -728,6 +712,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       if (!response.ok) {
         const messages = {
           INVALID_CREDENTIALS: "Incorrect business email or password.",
+          EMAIL_NOT_VERIFIED: "Please verify your business email before signing in.",
           BUSINESS_NOT_ACTIVE: "This business account is not currently allowed to access NELA.",
           AUTH_NOT_CONFIGURED: "Business login is not configured yet. Please contact NELA support.",
         };
@@ -758,6 +743,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(ACTIVE_CLIENT_KEY);
+    localStorage.removeItem("nelaCustomerToken");
 
     setCurrentUser(null);
     setAppointments([]);
@@ -793,8 +779,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   const saveAppointments = (updatedAppointments) => {
     if (!currentUser?.id) return;
-
     setAppointments(updatedAppointments);
+    if(localStorage.getItem("nelaCustomerToken")) return;
 
     const clients = readStorage(CLIENTS_KEY, []);
 
@@ -825,23 +811,21 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     ]);
   };
 
-  const cancelAppointment = (appointmentId) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to cancel this appointment?"
-    );
-
-    if (!confirmed) return;
-
-    const updated = appointments.map((appointment) =>
-      appointment.id === appointmentId
-        ? {
-            ...appointment,
-            status: "cancelled",
-            cancelledAt: new Date().toISOString(),
-          }
-        : appointment
-    );
-
+  const cancelAppointment = async (appointmentId) => {
+    if(!window.confirm("Are you sure you want to cancel this appointment?"))return;
+    const token=localStorage.getItem("nelaCustomerToken");
+    if(token){
+      try{
+        const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customer/bookings/${encodeURIComponent(appointmentId)}/cancel`,{
+          method:"PATCH",headers:{Authorization:"Bearer "+token}
+        });
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(data.error||"Cancellation failed.");
+        setAppointments(old=>old.map(a=>String(a.id)===String(appointmentId)?{...a,status:"cancelled",cancelledAt:new Date().toISOString()}:a));
+      }catch(error){setError(error.message||"Could not cancel this appointment.");}
+      return;
+    }
+    const updated=appointments.map(a=>a.id===appointmentId?{...a,status:"cancelled",cancelledAt:new Date().toISOString()}:a);
     saveAppointments(updated);
   };
 
@@ -1025,7 +1009,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     setChatLoading(true);
     setError("");
     try {
-      const response = await fetch(API_BASE_URL + "/businesses/bookings", {
+      const response = await fetch(API_BASE_URL.replace(/\/api$/i, "") + "/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1033,14 +1017,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
           customerName: getClientName(currentUser),
           customerEmail: currentUser.email || "",
           customerPhone: currentUser.phone || currentUser.mobile || currentUser.telephone || "",
-          service: bookingService,
-          date: selectedBookingDate,
-          time: selectedBookingTime,
+          serviceName: bookingService,
+          startsAt: new Date(selectedBookingDate + "T" + selectedBookingTime + ":00").toISOString(),
+          endsAt: new Date(new Date(selectedBookingDate + "T" + selectedBookingTime + ":00").getTime() + Math.max(15, Number((bookingBusinessRecord.serviceDetails || []).find(s => String(s.name || s).toLowerCase() === String(bookingService).toLowerCase())?.duration) || 30) * 60000).toISOString(),
         }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         const messages = {
+          SUBSCRIPTION_INACTIVE: "Η επιχείρηση δεν μπορεί να δεχτεί κρατήσεις αυτή τη στιγμή.",
+          PLAN_LIMIT_REACHED: "Η επιχείρηση έφτασε το όριο κρατήσεων του πακέτου της.",
           BUSINESS_SCHEDULE_NOT_CONFIGURED: "Η επιχείρηση δεν έχει ρυθμίσει ακόμη το ωράριο κρατήσεων στο NELA.",
           TIME_SLOT_UNAVAILABLE: "Αυτή η ώρα μόλις δεσμεύτηκε ή δεν είναι πλέον διαθέσιμη. Διάλεξε άλλη ώρα.",
           SERVICE_NOT_OFFERED: "Η υπηρεσία δεν περιλαμβάνεται στον κατάλογο της επιχείρησης. Επίλεξε μία από τις διαθέσιμες υπηρεσίες.",
@@ -1060,13 +1046,13 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
         service: bookingService,
         date: selectedBookingDate,
         time: selectedBookingTime,
-        status: "confirmed",
+        status: data.booking.status || "pending",
         createdAt: data.booking.created_at || new Date().toISOString(),
       };
       saveAppointments([...appointments, booking]);
       const label = new Date(selectedBookingDate + "T12:00:00").toLocaleDateString("el-GR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
       const userMessage = { id:createId(), role:"user", content:"Επιβεβαίωση κράτησης: " + bookingBusiness + " · " + bookingService + " · " + label + " · " + selectedBookingTime, timestamp:new Date().toISOString(), clientId:currentUser.id };
-      const assistantMessage = { id:createId(), role:"assistant", content:"Η κράτησή σου επιβεβαιώθηκε επιτυχώς!\n\n" + bookingBusiness + "\n" + bookingService + "\n" + label + " στις " + selectedBookingTime + "\n\nΟ κωδικός κράτησης είναι " + booking.id.slice(0,8).toUpperCase() + ".", timestamp:new Date().toISOString(), clientId:currentUser.id };
+      const assistantMessage = { id:createId(), role:"assistant", content:"Το αίτημα κράτησής σου καταχωρίστηκε και περιμένει επιβεβαίωση από την επιχείρηση.\n\n" + bookingBusiness + "\n" + bookingService + "\n" + label + " στις " + selectedBookingTime + "\n\nΚωδικός κράτησης: " + String(booking.id).toUpperCase() + ".", timestamp:new Date().toISOString(), clientId:currentUser.id };
       saveChatHistory([...chatMessages,userMessage,assistantMessage]);
       setSelectedBookingDate("");
       setSelectedBookingTime("");
@@ -1079,11 +1065,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   };
 
   const lookupNelaBusinesses = async (term) => {
-    if (!API_BASE_URL) throw new Error("NELA business directory is not configured.");
-    const response = await fetch(API_BASE_URL + "/businesses/lookup/" + encodeURIComponent(String(term || "").trim()));
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.message || "Business directory lookup failed.");
-    return Array.isArray(data.businesses) ? data.businesses : [];
+    if(!API_BASE_URL)throw new Error("NELA business directory is not configured.");
+    const response=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/businesses/search?q=${encodeURIComponent(String(term||"").trim())}`);
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.message||"Business directory lookup failed.");
+    return (Array.isArray(data.businesses)?data.businesses:[]).map(item=>({
+      id:item.id||item.public_code,code:item.public_code||item.code,businessName:item.display_name||item.businessName,
+      category:item.category,area:item.area,city:item.city,address:item.address,
+      services:(Array.isArray(item.services)?item.services:[]).map(s=>typeof s==="string"?s:s?.name).filter(Boolean),
+      serviceDetails:Array.isArray(item.services)?item.services:[],openingHours:item.opening_hours||item.openingHours||{}
+    }));
   };
 
   const appendBookingAssistantMessage = (userText, assistantText) => {
@@ -1289,6 +1280,13 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             email: currentUser.email,
             phone: currentUser.phone || currentUser.mobile || currentUser.telephone || "",
           },
+          business: bookingBusinessRecord ? {
+            code: bookingBusinessRecord.code,
+            publicCode: bookingBusinessRecord.code,
+            businessName: bookingBusinessRecord.businessName,
+            services: bookingBusinessRecord.serviceDetails || [],
+            openingHours: bookingBusinessRecord.openingHours || {},
+          } : null,
           memory: clientMemory,
           history: updatedHistory.slice(-20),
         }),
@@ -1659,7 +1657,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                 type="password"
                 value={customer.password}
                 onChange={updateCustomer}
-                placeholder="At least 8 characters"
+                placeholder="At least 10 characters"
                 autoComplete="new-password"
               />
 
@@ -1731,11 +1729,31 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             </form>
 
             <p className="nela-switch">
-              Don't have an account?{" "}
-              <button onClick={() => changeMode("register")}>
-                Create one
-              </button>
+              <button type="button" onClick={()=>{setRecoveryAccountType("customer");setRecoveryEmail(login.email);setMode("forgot-password");}}>Forgot password?</button>
+              {" · "}Don't have an account?{" "}
+              <button onClick={() => changeMode("register")}>Create one</button>
             </p>
+          </div>
+        )}
+
+        {mode === "forgot-password" && (
+          <div className="nela-card nela-small-card">
+            <button className="nela-back" onClick={()=>changeMode(recoveryAccountType==="business"?"business-login":"login")}>← Back</button>
+            <div className="nela-card-heading"><span className="nela-small-emblem">✦</span><h2>Reset password</h2><p>We will email you a secure, time-limited reset link.</p></div>
+            <form onSubmit={requestPasswordReset}>
+              <Field label="Email Address" name="recoveryEmail" type="email" value={recoveryEmail} onChange={e=>setRecoveryEmail(e.target.value)} placeholder="you@example.com"/>
+              <button className="nela-primary-button nela-submit">Send reset link</button>
+            </form>
+          </div>
+        )}
+        {mode === "reset-password" && (
+          <div className="nela-card nela-small-card">
+            <div className="nela-card-heading"><span className="nela-small-emblem">✦</span><h2>Choose a new password</h2><p>Use at least 10 characters.</p></div>
+            <form onSubmit={submitNewPassword}>
+              <Field label="New Password" name="resetPassword" type="password" value={resetPassword} onChange={e=>setResetPassword(e.target.value)} placeholder="At least 10 characters"/>
+              <Field label="Confirm Password" name="resetPasswordConfirm" type="password" value={resetPasswordConfirm} onChange={e=>setResetPasswordConfirm(e.target.value)} placeholder="Repeat new password"/>
+              <button className="nela-primary-button nela-submit">Update password</button>
+            </form>
           </div>
         )}
 
@@ -1823,10 +1841,9 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             </form>
 
             <p className="nela-switch">
-              New to NELA Business?{" "}
-              <button onClick={() => changeMode("business-register")}>
-                Create Business Account
-              </button>
+              <button type="button" onClick={()=>{setRecoveryAccountType("business");setRecoveryEmail(login.email);setMode("forgot-password");}}>Forgot password?</button>
+              {" · "}New to NELA Business?{" "}
+              <button onClick={() => changeMode("business-register")}>Create Business Account</button>
             </p>
           </div>
         )}
