@@ -590,7 +590,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       localStorage.removeItem(ACTIVE_CLIENT_KEY);
       let customerBookings=[];
       try{
-        const bookingsResponse=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customer/bookings`,{headers:{Authorization:"Bearer "+data.token}});
+        const bookingsResponse=await fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/customer/bookings`,{headers:{Authorization:"Bearer "+data.token}});
         const bookingsData=await bookingsResponse.json().catch(()=>({}));
         if(bookingsResponse.ok)customerBookings=(bookingsData.bookings||[]).map(b=>{const start=new Date(b.starts_at);return {
           id:b.id,businessId:b.business_id,businessCode:b.public_code,businessName:b.business_name,clientId:user.id,
