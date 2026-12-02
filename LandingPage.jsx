@@ -1267,6 +1267,13 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             email: currentUser.email,
             phone: currentUser.phone || currentUser.mobile || currentUser.telephone || "",
           },
+          business: bookingBusinessRecord ? {
+            code: bookingBusinessRecord.code,
+            publicCode: bookingBusinessRecord.code,
+            businessName: bookingBusinessRecord.businessName,
+            services: bookingBusinessRecord.serviceDetails || [],
+            openingHours: bookingBusinessRecord.openingHours || {},
+          } : null,
           memory: clientMemory,
           history: updatedHistory.slice(-20),
         }),
