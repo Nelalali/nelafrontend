@@ -544,7 +544,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       });
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.message||({EMAIL_ALREADY_REGISTERED:"An account with this email already exists.",EMAIL_DELIVERY_NOT_CONFIGURED:"Email verification is not configured yet. Please contact NELA support."}[data.error]||"Could not create your account."));
-      setMessage("Account created. Check your email and verify your address before signing in.");
+      setMessage("Account created successfully. You can now sign in.");
       setMode("login");setLogin({email,password:""});setCustomer({name:"",email:"",phone:"",password:"",confirmPassword:""});
     }catch(error){setError(error.message||"Could not connect to NELA.");}
   };
@@ -671,16 +671,9 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
         throw new Error(messages[data.error] || data.message || "Business registration failed. Please try again.");
       }
 
-      const verificationResponse = await fetch(`${API_BASE_URL.replace(/\/api$/i, "")}/api/auth/resend-verification`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, accountType: "business" })
-      });
-      const verificationData = await verificationResponse.json().catch(() => ({}));
       setLogin({ email, password: "" });
       setBusiness((previous) => ({ ...previous, password: "", confirmPassword: "" }));
-      setMessage(verificationResponse.ok
-        ? `Your registration is saved for review. Business Code: ${data.business?.code || "pending"}. Check your email to verify your account before logging in.`
-        : "Your registration is saved, but email delivery is not configured. Please contact NELA support to verify your account.");
+      setMessage(`Your registration is saved for review. Business Code: ${data.business?.code || "pending"}. You can now sign in.`);
       setMode("business-login");
     } catch (registrationError) {
       setError(registrationError.message || "Could not connect to NELA. Please try again.");
