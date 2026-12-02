@@ -115,7 +115,15 @@ export default function Admin() {
   async function addBlock(e){e.preventDefault();const start=new Date(blockDate+"T"+blockStartTime+":00"),end=new Date(blockDate+"T"+blockEndTime+":00");if(end<=start){setToast("Η λήξη πρέπει να είναι μετά την έναρξη.");return;}try{const d=await ownerApi("/api/owner/availability-blocks",{method:"POST",body:JSON.stringify({startsAt:start.toISOString(),endsAt:end.toISOString(),employeeName:blockEmployee,reason:"Αποκλεισμός από το ημερολόγιο"})});setBlocks(old=>[...old,d.block]);setToast("Το διάστημα αποκλείστηκε.");}catch(error){setToast("Δεν έγινε ο αποκλεισμός: "+error.message);}}
   async function removeBlock(id){try{await ownerApi("/api/owner/availability-blocks/"+id,{method:"DELETE"});setBlocks(old=>old.filter(x=>String(x.id)!==String(id)));}catch(error){setToast(error.message);}}
   function editService(service) { setEditingService(service.id); setServiceForm({ name: service.name, price: String(service.price ?? 0), duration: String(service.duration ?? 30) }); setShowServiceForm(true); }
-  function deleteService(id) { const service = settings.services.find((s) => String(s.id) === String(id)); if (!window.confirm(`Να διαγραφεί η υπηρεσία «${service?.name || ""}»;`)) return; setSettings((s) => ({ ...s, services: s.services.filter((item) => String(item.id) !== String(id)) })); setToast("Η υπηρεσία διαγράφηκε."); }
+  async function deleteService(id) {
+    const service=settings.services.find(s=>String(s.id)===String(id));
+    if(!window.confirm(`Να διαγραφεί η υπηρεσία «${service?.name||""}»;`))return;
+    const list=settings.services.filter(item=>String(item.id)!==String(id));
+    try{
+      await ownerApi("/api/owner/business",{method:"PUT",body:JSON.stringify({businessName:settings.businessName,description:settings.description,services:list,openingHours:settings.openingHours})});
+      setSettings(s=>({...s,services:list}));setToast("Η υπηρεσία διαγράφηκε από τη βάση δεδομένων.");
+    }catch(error){setToast("Δεν διαγράφηκε: "+error.message);}
+  }
   function exportBookings() { const rows = [["Όνομα", "Τηλέφωνο", "Υπηρεσία", "Ημερομηνία", "Ώρα", "Κατάσταση", "Τιμή"], ...bookings.map((b) => [getName(b), b.phone || "", b.service || "", dateLabel(getBookingDate(b)), timeLabel(b.time || getBookingDate(b)), statusText(getStatus(b)), Number(b.price ?? b.servicePrice ?? 0)])]; const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n"); const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `nela-bookings-${todayKey}.csv`; a.click(); URL.revokeObjectURL(url); }
 
   return <div className="admin-app">
