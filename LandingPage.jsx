@@ -588,7 +588,19 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       const user={id:data.customer.id,name:data.customer.fullName,firstName:data.customer.fullName?.split(" ")[0]||"",lastName:data.customer.fullName?.split(" ").slice(1).join(" ")||"",email:data.customer.email,phone:data.customer.phone||""};
       writeStorage(USER_KEY,user);localStorage.setItem("nelaCustomerToken",data.token);
       localStorage.removeItem(ACTIVE_CLIENT_KEY);
-      setCurrentUser(user);setAppointments([]);setClientMemory({});setChatMessages([]);
+      let customerBookings=[];
+      try{
+        const bookingsResponse=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customer/bookings`,{headers:{Authorization:"Bearer "+data.token}});
+        const bookingsData=await bookingsResponse.json().catch(()=>({}));
+        if(bookingsResponse.ok)customerBookings=(bookingsData.bookings||[]).map(b=>{const start=new Date(b.starts_at);return {
+          id:b.id,businessId:b.business_id,businessCode:b.public_code,businessName:b.business_name,clientId:user.id,
+          customerName:b.customer_name,service:b.service_name,employee:b.employee_name||"",
+          date:start.toLocaleDateString("en-CA",{timeZone:"Europe/Athens"}),
+          time:start.toLocaleTimeString("en-GB",{timeZone:"Europe/Athens",hour:"2-digit",minute:"2-digit"}),
+          status:b.status,createdAt:b.created_at
+        };});
+      }catch(loadError){console.error("Could not load customer bookings:",loadError);}
+      setCurrentUser(user);setAppointments(customerBookings);setClientMemory({});setChatMessages([]);
       setLogin({email:"",password:""});setMode("chat");setMenuOpen(false);
     }catch(error){setError(error.message||"Could not connect to NELA.");}
   };
