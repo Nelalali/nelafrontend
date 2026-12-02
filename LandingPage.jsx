@@ -26,13 +26,59 @@ const categories = [
   "Beauty Salon",
   "Hair Salon",
   "Barbershop",
+  "Nail Salon",
   "Nail Studio",
+  "Spa & Massage",
+  "Makeup Artist",
+  "Eyebrow & Lash Studio",
+  "Tattoo & Piercing Studio",
   "Medical Clinic",
-  "Doctor",
-  "Psychologist",
+  "General Practitioner",
   "Dentist",
+  "Orthodontist",
+  "Pediatrician",
+  "Dermatologist",
+  "Cardiologist",
+  "Gynecologist",
+  "Ophthalmologist",
+  "ENT Specialist",
+  "Orthopedist",
+  "Physiotherapist",
+  "Psychologist",
+  "Psychiatrist",
+  "Speech Therapist",
+  "Nutritionist / Dietitian",
+  "Veterinarian",
+  "Veterinary Clinic",
+  "Pet Grooming",
   "Accountant",
-  "Wellness & Fitness",
+  "Tax Consultant",
+  "Lawyer / Law Firm",
+  "Notary",
+  "Real Estate Agency",
+  "Insurance Agency",
+  "Financial Advisor",
+  "Marketing Agency",
+  "Digital Marketing",
+  "Advertising Agency",
+  "IT Services",
+  "Consulting",
+  "Education & Tutoring",
+  "Language School",
+  "Driving School",
+  "Fitness & Gym",
+  "Personal Trainer",
+  "Yoga & Pilates",
+  "Car Repair & Service",
+  "Car Wash & Detailing",
+  "Photography Studio",
+  "Event Planning",
+  "Restaurant",
+  "Cafe",
+  "Catering",
+  "Cleaning Services",
+  "Home & Property Services",
+  "General Business",
   "Other",
 ];
 
@@ -237,6 +283,14 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     email: "",
     phone: "",
     category: "",
+    address: "",
+    area: "",
+    city: "",
+    postalCode: "",
+    website: "",
+    description: "",
+    services: "",
+    employeeCount: "",
     password: "",
     confirmPassword: "",
   });
@@ -603,8 +657,17 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       email,
       phone: business.phone.trim(),
       category: business.category,
+      address: business.address.trim(),
+      area: business.area.trim(),
+      city: business.city.trim(),
+      postalCode: business.postalCode.trim(),
+      website: business.website.trim(),
+      description: business.description.trim(),
+      services: business.services.split(",").map((item) => item.trim()).filter(Boolean),
+      employeeCount: business.employeeCount.trim(),
       password: business.password,
       createdAt: new Date().toISOString(),
+      status: "pending_review",
     };
 
     businesses.push(newBusiness);
@@ -621,6 +684,15 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       email: newBusiness.email,
       phone: newBusiness.phone,
       category: newBusiness.category,
+      address: newBusiness.address,
+      area: newBusiness.area,
+      city: newBusiness.city,
+      postalCode: newBusiness.postalCode,
+      website: newBusiness.website,
+      description: newBusiness.description,
+      services: newBusiness.services,
+      employeeCount: newBusiness.employeeCount,
+      status: newBusiness.status,
     };
 
     writeStorage(BUSINESS_USER_KEY, publicBusiness);
@@ -663,6 +735,15 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       email: found.email,
       phone: found.phone,
       category: found.category,
+      address: found.address || "",
+      area: found.area || "",
+      city: found.city || "",
+      postalCode: found.postalCode || "",
+      website: found.website || "",
+      description: found.description || "",
+      services: Array.isArray(found.services) ? found.services : [],
+      employeeCount: found.employeeCount || "",
+      status: found.status || "pending_review",
     };
 
     writeStorage(BUSINESS_USER_KEY, publicBusiness);
@@ -1664,6 +1745,76 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
               />
 
               <Field
+                label="Street Address"
+                name="address"
+                value={business.address}
+                onChange={updateBusiness}
+                placeholder="Street, number, floor (optional)"
+                required={false}
+              />
+
+              <Field
+                label="Area / Neighborhood"
+                name="area"
+                value={business.area}
+                onChange={updateBusiness}
+                placeholder="e.g. Tavros"
+              />
+
+              <Field
+                label="City"
+                name="city"
+                value={business.city}
+                onChange={updateBusiness}
+                placeholder="e.g. Athens"
+              />
+
+              <Field
+                label="Postal Code"
+                name="postalCode"
+                value={business.postalCode}
+                onChange={updateBusiness}
+                placeholder="Postal code (optional)"
+                required={false}
+              />
+
+              <Field
+                label="Website"
+                name="website"
+                type="url"
+                value={business.website}
+                onChange={updateBusiness}
+                placeholder="https://example.com (optional)"
+                required={false}
+              />
+
+              <Field
+                label="Business Description"
+                name="description"
+                value={business.description}
+                onChange={updateBusiness}
+                placeholder="Describe your business and what makes it unique"
+              />
+
+              <Field
+                label="Services (separate with commas)"
+                name="services"
+                value={business.services}
+                onChange={updateBusiness}
+                placeholder="e.g. Men's haircut, beard trim, styling"
+              />
+
+              <Field
+                label="Number of Employees"
+                name="employeeCount"
+                type="number"
+                value={business.employeeCount}
+                onChange={updateBusiness}
+                placeholder="Optional"
+                required={false}
+              />
+
+              <Field
                 label="Password"
                 name="password"
                 type="password"
@@ -1687,8 +1838,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             </form>
 
             <p className="nela-security-note">
-              Demo account storage only. Production requires secure
-              backend authentication.
+              Business profiles are saved as pending until the NELA team verifies and activates the business.
             </p>
           </div>
         )}
