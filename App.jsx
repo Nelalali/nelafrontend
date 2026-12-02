@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Admin from "./Admin";
+import PlatformAdmin from "./PlatformAdmin.jsx";
 import businessData from "./businessData";
 import LandingPage from "./LandingPage.jsx";
 import { NELA_LOGO_DATA } from "./NelaLogo.js";
@@ -3060,6 +3061,8 @@ function readSession(key) {
 }
 
 export default function App() {
+  if (window.location.pathname === "/platform-admin") return <PlatformAdmin />;
+
   const isAdminRoute = window.location.pathname === "/admin" ||
     new URLSearchParams(window.location.search).get("admin") === "true";
   const businessSession = readSession("nelaBusinessUser");
