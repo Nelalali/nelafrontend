@@ -9,6 +9,7 @@ const USER_KEY = "nelaUser";
 const ACTIVE_CLIENT_KEY = "nelaActiveClient";
 const BUSINESS_KEY = "nelaBusinesses";
 const BUSINESS_USER_KEY = "nelaBusinessUser";
+const BUSINESS_TOKEN_KEY = "nelaBusinessToken";
 const BOOKINGS_KEY = "nelaBookings";
 const HISTORY_KEY = "nelaConversationHistory";
 const MEMORY_KEY = "nelaClientMemory";
@@ -616,141 +617,113 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
      BUSINESS REGISTRATION
   ======================================================= */
 
-  const registerBusiness = (event) => {
+  const registerBusiness = async (event) => {
     event.preventDefault();
-
     setError("");
     setMessage("");
 
     const email = normalizeEmail(business.email);
-
+    if (!business.businessName.trim() || !business.ownerName.trim() || !business.category) {
+      setError("Please complete the business name, owner name and category.");
+      return;
+    }
     if (!validEmail(email)) {
       setError("Please enter a valid business email.");
       return;
     }
-
-    if (business.password.length < 8) {
-      setError("Your password must contain at least 8 characters.");
+    if (business.password.length < 10) {
+      setError("Your password must contain at least 10 characters.");
       return;
     }
-
     if (business.password !== business.confirmPassword) {
       setError("Passwords do not match.");
       return;
     }
-
-    const businesses = readStorage(BUSINESS_KEY, []);
-
-    const exists = businesses.some(
-      (item) => normalizeEmail(item.email) === email
-    );
-
-    if (exists) {
-      setError("This business email is already registered.");
+    if (!API_BASE_URL) {
+      setError("The NELA business server is not configured. Please try again later.");
       return;
     }
 
-    const newBusiness = {
-      id: createId(),
-      businessName: business.businessName.trim(),
-      ownerName: business.ownerName.trim(),
-      email,
-      phone: business.phone.trim(),
-      category: business.category,
-      address: business.address.trim(),
-      area: business.area.trim(),
-      city: business.city.trim(),
-      postalCode: business.postalCode.trim(),
-      website: business.website.trim(),
-      description: business.description.trim(),
-      services: business.services.split(",").map((item) => item.trim()).filter(Boolean),
-      employeeCount: business.employeeCount.trim(),
-      password: business.password,
-      createdAt: new Date().toISOString(),
-      status: "pending_review",
-    };
+    try {
+      const response = await fetch(`${API_BASE_URL}/businesses/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          businessName: business.businessName.trim(),
+          ownerName: business.ownerName.trim(),
+          email,
+          password: business.password,
+          phone: business.phone.trim(),
+          category: business.category,
+          address: business.address.trim(),
+          area: business.area.trim(),
+          city: business.city.trim(),
+          postalCode: business.postalCode.trim(),
+          website: business.website.trim(),
+          description: business.description.trim(),
+          services: business.services,
+          employeeCount: business.employeeCount.trim(),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const messages = {
+          EMAIL_ALREADY_REGISTERED: "This business email is already registered.",
+          BUSINESS_CODES_EXHAUSTED: "NELA has reached its current business-code limit. Please contact support.",
+          DATABASE_NOT_CONFIGURED: "Business registration is temporarily unavailable while NELA is being configured.",
+        };
+        throw new Error(messages[data.error] || data.message || "Business registration failed. Please try again.");
+      }
 
-    businesses.push(newBusiness);
-
-    if (!writeStorage(BUSINESS_KEY, businesses)) {
-      setError("Could not save your business account.");
-      return;
+      setLogin({ email, password: "" });
+      setBusiness((previous) => ({ ...previous, password: "", confirmPassword: "" }));
+      setMessage(`Your registration is saved for review. Your NELA Business Code is ${data.business?.code || "being assigned"}. You can log in after this step.`);
+      setMode("business-login");
+    } catch (registrationError) {
+      setError(registrationError.message || "Could not connect to NELA. Please try again.");
     }
-
-    const publicBusiness = {
-      id: newBusiness.id,
-      businessName: newBusiness.businessName,
-      ownerName: newBusiness.ownerName,
-      email: newBusiness.email,
-      phone: newBusiness.phone,
-      category: newBusiness.category,
-      address: newBusiness.address,
-      area: newBusiness.area,
-      city: newBusiness.city,
-      postalCode: newBusiness.postalCode,
-      website: newBusiness.website,
-      description: newBusiness.description,
-      services: newBusiness.services,
-      employeeCount: newBusiness.employeeCount,
-      status: newBusiness.status,
-    };
-
-    writeStorage(BUSINESS_USER_KEY, publicBusiness);
-
-    setCurrentBusiness(publicBusiness);
-    setMessage("Your business account has been created.");
-
-    setTimeout(() => {
-      window.location.href = "/?admin=true";
-    }, 700);
   };
 
   /* =======================================================
      BUSINESS LOGIN
   ======================================================= */
 
-  const loginBusiness = (event) => {
+  const loginBusiness = async (event) => {
     event.preventDefault();
-
     setError("");
+    setMessage("");
 
     const email = normalizeEmail(login.email);
-    const businesses = readStorage(BUSINESS_KEY, []);
-
-    const found = businesses.find(
-      (item) =>
-        normalizeEmail(item.email) === email &&
-        item.password === login.password
-    );
-
-    if (!found) {
-      setError("Incorrect business email or password.");
+    if (!API_BASE_URL) {
+      setError("The NELA business server is not configured. Please try again later.");
       return;
     }
 
-    const publicBusiness = {
-      id: found.id,
-      businessName: found.businessName,
-      ownerName: found.ownerName,
-      email: found.email,
-      phone: found.phone,
-      category: found.category,
-      address: found.address || "",
-      area: found.area || "",
-      city: found.city || "",
-      postalCode: found.postalCode || "",
-      website: found.website || "",
-      description: found.description || "",
-      services: Array.isArray(found.services) ? found.services : [],
-      employeeCount: found.employeeCount || "",
-      status: found.status || "pending_review",
-    };
+    try {
+      const response = await fetch(`${API_BASE_URL}/businesses/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password: login.password }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const messages = {
+          INVALID_CREDENTIALS: "Incorrect business email or password.",
+          BUSINESS_NOT_ACTIVE: "This business account is not currently allowed to access NELA.",
+          AUTH_NOT_CONFIGURED: "Business login is not configured yet. Please contact NELA support.",
+        };
+        throw new Error(messages[data.error] || "Business login failed. Please try again.");
+      }
 
-    writeStorage(BUSINESS_USER_KEY, publicBusiness);
-
-    setCurrentBusiness(publicBusiness);
-
-    window.location.href = "/?admin=true";
+      const publicBusiness = data.business;
+      if (!publicBusiness?.id || !data.token) throw new Error("NELA returned an incomplete business session.");
+      writeStorage(BUSINESS_USER_KEY, publicBusiness);
+      localStorage.setItem(BUSINESS_TOKEN_KEY, data.token);
+      setCurrentBusiness(publicBusiness);
+      window.location.href = "/?admin=true";
+    } catch (loginError) {
+      setError(loginError.message || "Could not connect to NELA. Please try again.");
+    }
   };
 
   /* =======================================================
@@ -789,6 +762,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     if (!confirmed) return;
 
     localStorage.removeItem(BUSINESS_USER_KEY);
+    localStorage.removeItem(BUSINESS_TOKEN_KEY);
 
     setCurrentBusiness(null);
     setMode("home");
