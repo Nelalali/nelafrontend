@@ -361,32 +361,20 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   useEffect(() => {
     if (!currentUser?.id) return;
-
-    const clients = readStorage(CLIENTS_KEY, []);
-    const found = Array.isArray(clients)
-      ? clients.find((client) => client.id === currentUser.id)
-      : null;
-
-    if (!found) {
-      // Clear stale or orphaned sessions so the account and chat stay locked.
-      localStorage.removeItem(USER_KEY);
-      localStorage.removeItem(ACTIVE_CLIENT_KEY);
-      setCurrentUser(null);
-      setAppointments([]);
-      setClientMemory({});
+    const token=localStorage.getItem("nelaCustomerToken");
+    if(token){
+      setClientMemory(readStorage(MEMORY_KEY,{})[currentUser.id]||{});
       setChatMessages([]);
-      setMode("home");
       return;
     }
-
-    setCurrentUser(found);
-    setAppointments(getClientAppointments(found));
-    setClientMemory(
-      readStorage(MEMORY_KEY, {})[found.id] ||
-        found.memory ||
-        {}
-    );
-    setChatMessages([]);
+    const clients=readStorage(CLIENTS_KEY,[]);
+    const found=Array.isArray(clients)?clients.find(client=>client.id===currentUser.id):null;
+    if(!found){
+      localStorage.removeItem(USER_KEY);localStorage.removeItem(ACTIVE_CLIENT_KEY);
+      setCurrentUser(null);setAppointments([]);setClientMemory({});setChatMessages([]);setMode("home");return;
+    }
+    setCurrentUser(found);setAppointments(getClientAppointments(found));
+    setClientMemory(readStorage(MEMORY_KEY,{})[found.id]||found.memory||{});setChatMessages([]);
   }, []);
 
   useEffect(() => {
@@ -405,21 +393,45 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   }, []);
 
   useEffect(() => {
-    if (!showBookingPicker || !bookingBusinessRecord?.id || !API_BASE_URL) return;
-    const monthKey = bookingMonth.getFullYear() + "-" + String(bookingMonth.getMonth() + 1).padStart(2, "0");
-    let cancelled = false;
-    fetch(API_BASE_URL + "/businesses/" + encodeURIComponent(bookingBusinessRecord.id) + "/availability?month=" + monthKey)
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error("Availability unavailable")))
-      .then((data) => {
-        if (cancelled || !Array.isArray(data.days)) return;
-        setRemoteAvailability((previous) => ({
-          ...previous,
-          ...Object.fromEntries(data.days.map((day) => [day.date, Array.isArray(day.slots) ? day.slots : []])),
-        }));
-      })
-      .catch((availabilityError) => console.error("NELA business availability:", availabilityError));
-    return () => { cancelled = true; };
-  }, [showBookingPicker, bookingBusinessRecord?.id, bookingMonth]);
+    if(!showBookingPicker||!bookingBusinessRecord?.code||!API_BASE_URL)return;
+    const from=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth(),1);
+    const to=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth()+1,1);
+    let cancelled=false;
+    const params=new URLSearchParams({from:from.toISOString(),to:to.toISOString()});
+    fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/businesses/${encodeURIComponent(bookingBusinessRecord.code)}/availability?${params}`)
+      .then(r=>r.ok?r.json():Promise.reject(new Error("Availability unavailable")))
+      .then(data=>{
+        if(cancelled)return;
+        const busy=Array.isArray(data.busy)?data.busy:[];
+        const services=bookingBusinessRecord.services||[];
+        const selected=services.find(s=>String(s.name||s).toLowerCase()===String(bookingService).toLowerCase());
+        const duration=Math.max(15,Number(selected?.duration)||30);
+        const hours=bookingBusinessRecord.openingHours||{};
+        const days={};
+        const cursor=new Date(from);
+        while(cursor<to){
+          const key=cursor.getFullYear()+"-"+String(cursor.getMonth()+1).padStart(2,"0")+"-"+String(cursor.getDate()).padStart(2,"0");
+          const dayName=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"][cursor.getDay()];
+          const opening=hours[dayName];
+          const match=typeof opening==="string"?opening.match(/(\\d{1,2}:\\d{2})\\s*[-–]\\s*(\\d{1,2}:\\d{2})/):null;
+          const slots=[];
+          if(match){
+            const toMinutes=v=>{const [h,m]=v.split(":").map(Number);return h*60+m;};
+            for(let minute=toMinutes(match[1]);minute+duration<=toMinutes(match[2]);minute+=30){
+              const slot=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
+              const start=new Date(cursor);start.setHours(Math.floor(minute/60),minute%60,0,0);
+              const end=new Date(start.getTime()+duration*60000);
+              if(start<=new Date())continue;
+              const overlap=busy.some(item=>new Date(item.starts_at)<end&&new Date(item.ends_at)>start);
+              if(!overlap)slots.push(slot);
+            }
+          }
+          days[key]=slots;cursor.setDate(cursor.getDate()+1);
+        }
+        setRemoteAvailability(days);
+      }).catch(err=>console.error("NELA business availability:",err));
+    return()=>{cancelled=true;};
+  },[showBookingPicker,bookingBusinessRecord?.code,bookingMonth,bookingService]);
 
   useEffect(() => {
     if (!chatLoading && mode === "chat") {
@@ -975,11 +987,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   };
 
   const lookupNelaBusinesses = async (term) => {
-    if (!API_BASE_URL) throw new Error("NELA business directory is not configured.");
-    const response = await fetch(API_BASE_URL + "/businesses/lookup/" + encodeURIComponent(String(term || "").trim()));
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.message || "Business directory lookup failed.");
-    return Array.isArray(data.businesses) ? data.businesses : [];
+    if(!API_BASE_URL)throw new Error("NELA business directory is not configured.");
+    const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/businesses/search?q=${encodeURIComponent(String(term||"").trim())}`);
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.message||"Business directory lookup failed.");
+    return (Array.isArray(data.businesses)?data.businesses:[]).map(item=>({
+      id:item.id||item.public_code,code:item.public_code||item.code,businessName:item.display_name||item.businessName,
+      category:item.category,area:item.area,city:item.city,address:item.address,
+      services:(Array.isArray(item.services)?item.services:[]).map(s=>typeof s==="string"?s:s?.name).filter(Boolean),
+      serviceDetails:Array.isArray(item.services)?item.services:[],openingHours:item.opening_hours||item.openingHours||{}
+    }));
   };
 
   const appendBookingAssistantMessage = (userText, assistantText) => {
