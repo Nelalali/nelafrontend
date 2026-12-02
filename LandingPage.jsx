@@ -342,6 +342,14 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   ======================================================= */
 
   useEffect(() => {
+    const legacy=readStorage(CLIENTS_KEY,[]);
+    if(Array.isArray(legacy)){
+      const safe=legacy.map(({password,...client})=>client);
+      writeStorage(CLIENTS_KEY,safe);
+    }
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch (error) {
