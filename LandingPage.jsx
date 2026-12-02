@@ -300,6 +300,12 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     email: "",
     password: "",
   });
+  const [recoveryEmail,setRecoveryEmail]=useState("");
+  const [recoveryAccountType,setRecoveryAccountType]=useState("customer");
+  const [resetToken,setResetToken]=useState("");
+  const [resetPassword,setResetPassword]=useState("");
+  const [resetPasswordConfirm,setResetPasswordConfirm]=useState("");
+
 
   const [currentUser, setCurrentUser] = useState(() => {
     const savedUser=readStorage(USER_KEY,null);
@@ -340,6 +346,18 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   /* =======================================================
      INITIALIZATION
   ======================================================= */
+
+  useEffect(() => {
+    const params=new URLSearchParams(window.location.search);
+    const auth=params.get("auth"),token=params.get("token");
+    if(!auth||!token)return;
+    if(auth==="verify_email"){
+      fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/auth/verify-email`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})})
+        .then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Verification failed.");setMessage("Your email has been verified. You can now sign in.");setMode("login");})
+        .catch(e=>setError(e.message||"Email verification failed."));
+    }else if(auth==="password_reset"){setResetToken(token);setMode("reset-password");}
+    window.history.replaceState({},document.title,window.location.pathname);
+  }, []);
 
   useEffect(() => {
     const legacy=readStorage(CLIENTS_KEY,[]);
@@ -537,6 +555,25 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   /* =======================================================
      CUSTOMER LOGIN
   ======================================================= */
+
+  const requestPasswordReset=async(event)=>{
+    event.preventDefault();setError("");setMessage("");
+    try{
+      const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/auth/forgot-password`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:normalizeEmail(recoveryEmail),accountType:recoveryAccountType==="business"?"business":"customer"})});
+      const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not send reset email.");
+      setMessage("If an account exists, password reset instructions have been sent to its email address.");
+    }catch(error){setError(error.message||"Password reset request failed.");}
+  };
+  const submitNewPassword=async(event)=>{
+    event.preventDefault();setError("");setMessage("");
+    if(resetPassword.length<10){setError("Your new password must contain at least 10 characters.");return;}
+    if(resetPassword!==resetPasswordConfirm){setError("Passwords do not match.");return;}
+    try{
+      const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/auth/reset-password`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:resetToken,password:resetPassword})});
+      const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Password reset failed.");
+      setResetToken("");setResetPassword("");setResetPasswordConfirm("");setMessage("Your password has been updated. Please sign in.");setMode(recoveryAccountType==="business"?"business-login":"login");
+    }catch(error){setError(error.message||"Password reset failed.");}
+  };
 
   const loginCustomer = async (event) => {
     event.preventDefault();setError("");setMessage("");
@@ -1600,7 +1637,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                 type="password"
                 value={customer.password}
                 onChange={updateCustomer}
-                placeholder="At least 8 characters"
+                placeholder="At least 10 characters"
                 autoComplete="new-password"
               />
 
@@ -1672,11 +1709,31 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             </form>
 
             <p className="nela-switch">
-              Don't have an account?{" "}
-              <button onClick={() => changeMode("register")}>
-                Create one
-              </button>
+              <button type="button" onClick={()=>{setRecoveryAccountType("customer");setRecoveryEmail(login.email);setMode("forgot-password");}}>Forgot password?</button>
+              {" · "}Don't have an account?{" "}
+              <button onClick={() => changeMode("register")}>Create one</button>
             </p>
+          </div>
+        )}
+
+        {mode === "forgot-password" && (
+          <div className="nela-card nela-small-card">
+            <button className="nela-back" onClick={()=>changeMode(recoveryAccountType==="business"?"business-login":"login")}>← Back</button>
+            <div className="nela-card-heading"><span className="nela-small-emblem">✦</span><h2>Reset password</h2><p>We will email you a secure, time-limited reset link.</p></div>
+            <form onSubmit={requestPasswordReset}>
+              <Field label="Email Address" name="recoveryEmail" type="email" value={recoveryEmail} onChange={e=>setRecoveryEmail(e.target.value)} placeholder="you@example.com"/>
+              <button className="nela-primary-button nela-submit">Send reset link</button>
+            </form>
+          </div>
+        )}
+        {mode === "reset-password" && (
+          <div className="nela-card nela-small-card">
+            <div className="nela-card-heading"><span className="nela-small-emblem">✦</span><h2>Choose a new password</h2><p>Use at least 10 characters.</p></div>
+            <form onSubmit={submitNewPassword}>
+              <Field label="New Password" name="resetPassword" type="password" value={resetPassword} onChange={e=>setResetPassword(e.target.value)} placeholder="At least 10 characters"/>
+              <Field label="Confirm Password" name="resetPasswordConfirm" type="password" value={resetPasswordConfirm} onChange={e=>setResetPasswordConfirm(e.target.value)} placeholder="Repeat new password"/>
+              <button className="nela-primary-button nela-submit">Update password</button>
+            </form>
           </div>
         )}
 
@@ -1764,10 +1821,9 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
             </form>
 
             <p className="nela-switch">
-              New to NELA Business?{" "}
-              <button onClick={() => changeMode("business-register")}>
-                Create Business Account
-              </button>
+              <button type="button" onClick={()=>{setRecoveryAccountType("business");setRecoveryEmail(login.email);setMode("forgot-password");}}>Forgot password?</button>
+              {" · "}New to NELA Business?{" "}
+              <button onClick={() => changeMode("business-register")}>Create Business Account</button>
             </p>
           </div>
         )}
