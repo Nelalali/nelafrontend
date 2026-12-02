@@ -302,23 +302,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   });
 
   const [currentUser, setCurrentUser] = useState(() => {
-    // Never trust a cached user object on its own. Resolve the session
-    // against an actual customer record before showing private account data.
-    const savedUser = readStorage(USER_KEY, null);
-    if (!savedUser?.id) return null;
-
-    const clients = readStorage(CLIENTS_KEY, []);
-    const matchingClient = Array.isArray(clients)
-      ? clients.find((client) => client.id === savedUser.id)
-      : null;
-
-    if (!matchingClient) {
-      localStorage.removeItem(USER_KEY);
-      localStorage.removeItem(ACTIVE_CLIENT_KEY);
-      return null;
-    }
-
-    return matchingClient;
+    const savedUser=readStorage(USER_KEY,null);
+    return savedUser?.id && localStorage.getItem("nelaCustomerToken") ? savedUser : null;
   });
 
   const [currentBusiness, setCurrentBusiness] = useState(() =>
@@ -494,143 +479,53 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
      CUSTOMER REGISTRATION
   ======================================================= */
 
-  const registerCustomer = (event) => {
+  const registerCustomer = async (event) => {
     event.preventDefault();
-
-    setError("");
-    setMessage("");
-
-    const name = customer.name.trim();
-    const email = normalizeEmail(customer.email);
-
-    if (!name) {
-      setError("Please enter your full name.");
-      return;
-    }
-
-    if (!validEmail(email)) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-
-    if (customer.password.length < 8) {
-      setError("Your password must contain at least 8 characters.");
-      return;
-    }
-
-    if (customer.password !== customer.confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-
-    const clients = readStorage(CLIENTS_KEY, []);
-
-    const exists = clients.some(
-      (client) => normalizeEmail(client.email) === email
-    );
-
-    if (exists) {
-      setError("An account with this email already exists.");
-      return;
-    }
-
-    const newClient = {
-      id: createId(),
-      name,
-      firstName: name.split(" ")[0],
-      lastName: name.split(" ").slice(1).join(" "),
-      email,
-      password: customer.password,
-      appointments: [],
-      memory: {},
-      createdAt: new Date().toISOString(),
-    };
-
-    clients.push(newClient);
-
-    if (!writeStorage(CLIENTS_KEY, clients)) {
-      setError("Could not save your account. Please try again.");
-      return;
-    }
-
-    const publicUser = {
-      id: newClient.id,
-      name: newClient.name,
-      firstName: newClient.firstName,
-      lastName: newClient.lastName,
-      email: newClient.email,
-    };
-
-    writeStorage(USER_KEY, publicUser);
-    writeStorage(ACTIVE_CLIENT_KEY, newClient.id);
-
-    setCurrentUser(newClient);
-    setAppointments([]);
-    setClientMemory({});
-    setChatMessages([]);
-
-    setMessage("Your account has been created successfully.");
-
-    // Send newly registered customers through the main app router,
-    // so they see the same premium chat as returning customers.
-    window.location.assign("/");
+    setError(""); setMessage("");
+    const name=customer.name.trim(),email=normalizeEmail(customer.email);
+    if(!name||!validEmail(email)){setError("Please enter your full name and a valid email address.");return;}
+    if(customer.password.length<10){setError("Your password must contain at least 10 characters.");return;}
+    if(customer.password!==customer.confirmPassword){setError("Passwords do not match.");return;}
+    try{
+      const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customers/register`,{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({fullName:name,email,phone:customer.phone||"",password:customer.password})
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.message||({EMAIL_ALREADY_REGISTERED:"An account with this email already exists.",EMAIL_DELIVERY_NOT_CONFIGURED:"Email verification is not configured yet. Please contact NELA support."}[data.error]||"Could not create your account."));
+      setMessage("Account created. Check your email and verify your address before signing in.");
+      setMode("login");setLogin({email,password:""});setCustomer({name:"",email:"",phone:"",password:"",confirmPassword:""});
+    }catch(error){setError(error.message||"Could not connect to NELA.");}
   };
 
   /* =======================================================
      CUSTOMER LOGIN
   ======================================================= */
 
-  const loginCustomer = (event) => {
-    event.preventDefault();
+  /* =======================================================
+     CUSTOMER LOGIN
+  ======================================================= */
 
-    setError("");
-    setMessage("");
-
-    const email = normalizeEmail(login.email);
-    const clients = readStorage(CLIENTS_KEY, []);
-
-    const found = clients.find(
-      (client) =>
-        normalizeEmail(client.email) === email &&
-        client.password === login.password
-    );
-
-    if (!found) {
-      setError("Incorrect email or password.");
-      return;
-    }
-
-    const publicUser = {
-      id: found.id,
-      name: getClientName(found),
-      firstName: found.firstName,
-      lastName: found.lastName,
-      email: found.email,
-    };
-
-    writeStorage(USER_KEY, publicUser);
-    writeStorage(ACTIVE_CLIENT_KEY, found.id);
-
-    // Start every login with a clean visible conversation. Keep other clients' data.
-    const savedHistory = readStorage(HISTORY_KEY, []);
-    if (Array.isArray(savedHistory)) {
-      writeStorage(
-        HISTORY_KEY,
-        savedHistory.filter((item) => item && item.clientId && item.clientId !== found.id)
-      );
-    }
-
-    // Enter the premium chat immediately without returning to the public homepage.
-    setCurrentUser(found);
-    setAppointments(getClientAppointments(found));
-    setClientMemory(
-      readStorage(MEMORY_KEY, {})[found.id] || found.memory || {}
-    );
-    setChatMessages([]);
-    setLogin({ email: "", password: "" });
-    setMode("chat");
-    setMenuOpen(false);
+  const loginCustomer = async (event) => {
+    event.preventDefault();setError("");setMessage("");
+    const email=normalizeEmail(login.email);
+    try{
+      const response=await fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/customers/login`,{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password:login.password})
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(({INVALID_CREDENTIALS:"Incorrect email or password.",EMAIL_NOT_VERIFIED:"Please verify your email before signing in.",TOO_MANY_ATTEMPTS:"Too many attempts. Try again later."}[data.error]||"Customer login failed."));
+      const user={id:data.customer.id,name:data.customer.fullName,firstName:data.customer.fullName?.split(" ")[0]||"",lastName:data.customer.fullName?.split(" ").slice(1).join(" ")||"",email:data.customer.email,phone:data.customer.phone||""};
+      writeStorage(USER_KEY,user);localStorage.setItem("nelaCustomerToken",data.token);
+      localStorage.removeItem(ACTIVE_CLIENT_KEY);
+      setCurrentUser(user);setAppointments([]);setClientMemory({});setChatMessages([]);
+      setLogin({email:"",password:""});setMode("chat");setMenuOpen(false);
+    }catch(error){setError(error.message||"Could not connect to NELA.");}
   };
+
+  /* =======================================================
+     BUSINESS REGISTRATION
+  ======================================================= */
 
   /* =======================================================
      BUSINESS REGISTRATION
@@ -758,6 +653,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(ACTIVE_CLIENT_KEY);
+    localStorage.removeItem("nelaCustomerToken");
 
     setCurrentUser(null);
     setAppointments([]);
