@@ -18,7 +18,7 @@ const THEME_KEY = "nelaTheme";
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL ||
   import.meta.env.VITE_API_BASE_URL ||
-  (["localhost", "127.0.0.1"].includes(window.location.hostname) ? "http://localhost:3001" : "")
+  (["localhost", "127.0.0.1"].includes(window.location.hostname) ? "http://localhost:3001" : "https://nela-backend-1kre.onrender.com")
 ).replace(/\/+$/, "").replace(/\/chat$/i, "");
 
 const API_URL = API_BASE_URL ? `${API_BASE_URL}/chat` : null;
@@ -601,9 +601,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
         throw new Error(messages[data.error] || data.message || "Business registration failed. Please try again.");
       }
 
+      const verificationResponse = await fetch(`${API_BASE_URL.replace(/\\/api$/i, "")}/api/auth/resend-verification`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, accountType: "business" })
+      });
+      const verificationData = await verificationResponse.json().catch(() => ({}));
       setLogin({ email, password: "" });
       setBusiness((previous) => ({ ...previous, password: "", confirmPassword: "" }));
-      setMessage(`Your registration is saved for review. Your NELA Business Code is ${data.business?.code || "being assigned"}. You can log in after this step.`);
+      setMessage(verificationResponse.ok
+        ? `Your registration is saved for review. Business Code: ${data.business?.code || "pending"}. Check your email to verify your account before logging in.`
+        : "Your registration is saved, but email delivery is not configured. Please contact NELA support to verify your account.");
       setMode("business-login");
     } catch (registrationError) {
       setError(registrationError.message || "Could not connect to NELA. Please try again.");
@@ -635,6 +642,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       if (!response.ok) {
         const messages = {
           INVALID_CREDENTIALS: "Incorrect business email or password.",
+          EMAIL_NOT_VERIFIED: "Please verify your business email before signing in.",
           BUSINESS_NOT_ACTIVE: "This business account is not currently allowed to access NELA.",
           AUTH_NOT_CONFIGURED: "Business login is not configured yet. Please contact NELA support.",
         };
