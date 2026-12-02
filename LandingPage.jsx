@@ -349,11 +349,12 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   useEffect(() => {
     const params=new URLSearchParams(window.location.search);
-    const auth=params.get("auth"),token=params.get("token");
+    const auth=params.get("auth"),token=params.get("token"),accountType=params.get("accountType")==="business"?"business":"customer";
     if(!auth||!token)return;
+    setRecoveryAccountType(accountType);
     if(auth==="verify_email"){
       fetch(`${API_BASE_URL.replace(/\\/api$/i,"")}/api/auth/verify-email`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})})
-        .then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Verification failed.");setMessage("Your email has been verified. You can now sign in.");setMode("login");})
+        .then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Verification failed.");setMessage("Your email has been verified. You can now sign in.");setMode(accountType==="business"?"business-login":"login");})
         .catch(e=>setError(e.message||"Email verification failed."));
     }else if(auth==="password_reset"){setResetToken(token);setMode("reset-password");}
     window.history.replaceState({},document.title,window.location.pathname);
