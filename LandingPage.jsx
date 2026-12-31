@@ -289,9 +289,7 @@ function getBookingIntakeQuestions(category, service) {
   if (/hair|κομμω|salon/.test(type)) return [
     "Τι αποτέλεσμα θα ήθελες να πετύχεις; Αν αφορά βαφή, μπορείς να περιγράψεις το τωρινό και το επιθυμητό χρώμα;"
   ];
-  if (/barber|κουρει|ανδρικ/.test(type)) return [
-    "Υπάρχει κάποια προτίμηση για το κούρεμα, όπως μήκος ή στυλ; Αν όχι, μπορούμε να προχωρήσουμε με απλό κούρεμα."
-  ];
+  if (/barber|κουρει|ανδρικ/.test(type)) return [];
   if (/beauty|αισθητ|spa|massage|μασαζ/.test(type)) return [
     "Υπάρχει κάποια προτίμηση ή ανάγκη που θα θέλατε να γνωρίζει ο/η επαγγελματίας πριν από το ραντεβού;"
   ];
@@ -340,7 +338,14 @@ function findMatchingBusinessService(services, customerText) {
     [/βαφ|color/u, ["βαφη", "βαψιμο", "χρωμα", "color"]],
     [/χτενισ|styling/u, ["χτενισμα", "styling"]],
     [/μανικ|nail|gel/u, ["μανικιουρ", "ημιμονιμο", "gel"]],
-    [/πεντικ/u, ["πεντικιουρ"]]
+    [/πεντικ/u, ["πεντικιουρ"]],
+    [/σφραγ|filling/u, ["σφραγισμα", "εμφραξη", "filling"]],
+    [/καθαρισμ.*δοντ|dental clean/u, ["καθαρισμος δοντιων", "οδοντιατρικος καθαρισμος"]],
+    [/απονευρ|root canal/u, ["απονευρωση", "root canal"]],
+    [/εξαγωγ|extraction/u, ["εξαγωγη δοντιου", "extraction"]],
+    [/εμφυτευ|implant/u, ["εμφυτευμα", "εμφυτευματα", "implant"]],
+    [/οφθαλμ|ορασ|eye exam/u, ["εξεταση ματιων", "ελεγχος ορασης", "οφθαλμολογικος ελεγχος"]],
+    [/γυαλ|glasses|spectacle/u, ["γυαλια ορασεως", "μετρηση βαθμων", "συνταγη γυαλιων"]]
   ];
   const aliasesForInput = aliases.find(([pattern]) => pattern.test(input))?.[1] || [];
   const scored = active.map((item) => {
@@ -1209,7 +1214,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     // This also handles a service answer after NELA asks "what kind of appointment?".
     const normalizedText = text.toLocaleLowerCase("el-GR");
     const accountingIntent = /(λογιστ|λογιστικ)/i.test(normalizedText);
-    const serviceIntent = /(κούρεμ|κουρεμ|barber|fade|ξυρισμ|χτένισ|βαφ(ή|η)|ανταύγει|κομμωτ|μανικιούρ|πεντικιούρ|νύχ|νυχι|gel|ημιμόνιμ|καθαρισμ(ό|ο) προσώπου|μασάζ|massage|οδοντ|καθαρισμ(ό|ο) δοντιών|ψυχολόγ|λογιστ|λογιστικ|φορολογ|δήλωσ(η|εις)|συμβουλευτικ|γυμναστικ|personal training)/i.test(normalizedText);
+    const serviceIntent = /(κούρεμ|κουρεμ|barber|fade|ξυρισμ|χτένισ|βαφ(ή|η)|ανταύγει|κομμωτ|μανικιούρ|πεντικιούρ|νύχ|νυχι|gel|ημιμόνιμ|καθαρισμ(ό|ο) προσώπου|μασάζ|massage|οδοντ|δοντι|σφραγισμ|απονεύρωσ|εμφύτευμ|οφθαλμ|οφθαλμίατρ|γιατρ|ιατρ|παθολογ|καρδιολογ|δερματολογ|ορθοπαιδ|γυναικολ|κτηνιατρ|φυσικοθεραπε|ψυχολόγ|λογιστ|λογιστικ|φορολογ|δήλωσ(η|εις)|συμβουλευτικ|δικηγορ|γυμναστικ|personal training)/i.test(normalizedText);
     const bookingIntent = /\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text);
 
     // If the customer has already named the service, store it immediately.
