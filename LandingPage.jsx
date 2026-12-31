@@ -1134,7 +1134,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   const getOpenSlotsForDate = (date) => {
     const key = date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
-    if (bookingBusinessRecord?.id && Array.isArray(remoteAvailability[key]) && remoteAvailability[key].length > 0) return remoteAvailability[key];
+    if (bookingBusinessRecord?.id && Array.isArray(remoteAvailability[key]) && remoteAvailability[key].length > 0) return remoteAvailability[key].filter((time) => /^\d{2}:(00|30)$/.test(String(time).slice(0,5)));
     const weekday = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"][date.getDay()];
     // Keep the calendar usable while the remote availability request is loading
     // or temporarily unavailable. The booking API still validates every slot.
@@ -1168,7 +1168,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       if (["cancelled","canceled"].includes(String(b.status || "").toLowerCase())) return false;
       return String(b.date || b.datetime || "").slice(0,10) === key && String(b.time || "").slice(0,5) === time;
     });
-    if (Array.isArray(hours)) return hours.filter((time) => { const p = String(time).split(":").map(Number); if (p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return false; const d = new Date(date); d.setHours(p[0],p[1],0,0); return d > new Date() && !isOccupied(String(time).slice(0,5)); });
+    if (Array.isArray(hours)) return hours.filter((time) => { const p = String(time).split(":").map(Number); if (p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || p[1] % 30 !== 0) return false; const d = new Date(date); d.setHours(p[0],p[1],0,0); return d > new Date() && !isOccupied(String(time).slice(0,5)); });
     const match = String(hours).match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/);
     if (!match) return [];
     const mins = (v) => { const p = v.split(":").map(Number); return p[0] * 60 + p[1]; };
@@ -1197,7 +1197,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   const canGoNextMonth=bookingMonth<new Date(bookingWindowEnd.getFullYear(),bookingWindowEnd.getMonth(),1);
 
   const continueWithBookingTime = async () => {
-    if (!selectedBookingDate || !selectedBookingTime || chatLoading || !bookingBusinessRecord?.code || !bookingService) return;
+    if (!selectedBookingDate || !/^[0-2]\d:(00|30)$/.test(selectedBookingTime) || chatLoading || !bookingBusinessRecord?.code || !bookingService) return;
     if (!API_BASE_URL) {
       setError("Το σύστημα κρατήσεων δεν είναι διαθέσιμο αυτή τη στιγμή.");
       return;
@@ -1250,7 +1250,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       saveAppointments([...appointments, booking]);
       const label = new Date(selectedBookingDate + "T12:00:00").toLocaleDateString("el-GR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
       const userMessage = { id:createId(), role:"user", content:"Επιβεβαίωση κράτησης: " + bookingBusiness + " · " + bookingService + " · " + label + " · " + selectedBookingTime, timestamp:new Date().toISOString(), clientId:currentUser.id };
-      const assistantMessage = { id:createId(), role:"assistant", content:"Το αίτημα κράτησής σου καταχωρίστηκε και περιμένει επιβεβαίωση από την επιχείρηση.\n\n" + bookingBusiness + "\n" + bookingService + "\n" + label + " στις " + selectedBookingTime + "\n\nΚωδικός κράτησης: " + String(booking.id).toUpperCase() + ".", timestamp:new Date().toISOString(), clientId:currentUser.id };
+      const assistantMessage = { id:createId(), role:"assistant", content:"Το ραντεβού σου επιβεβαιώθηκε!\n\n" + bookingBusiness + "\n" + bookingService + "\n" + label + " στις " + selectedBookingTime + "\n\nΚωδικός κράτησης: " + String(booking.id).toUpperCase() + ".", timestamp:new Date().toISOString(), clientId:currentUser.id };
       saveChatHistory([...chatMessages,userMessage,assistantMessage]);
       setSelectedBookingDate("");
       setSelectedBookingTime("");
@@ -3029,7 +3029,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                   {selectedBookingDate&&<div style={{marginTop:17,paddingTop:15,borderTop:"1px solid rgba(201,164,95,.2)"}}>
                     <strong style={{display:"block",fontSize:12,marginBottom:10,color:"#d6b675",textTransform:"capitalize"}}>{new Date(selectedBookingDate+"T12:00:00").toLocaleDateString("el-GR",{weekday:"long",day:"numeric",month:"long"})} · Ώρες</strong>
                     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(68px,1fr))",gap:7}}>{getOpenSlotsForDate(new Date(selectedBookingDate+"T12:00:00")).map(time=><button key={time} type="button" onClick={()=>setSelectedBookingTime(time)} style={{padding:"11px 6px",borderRadius:10,border:selectedBookingTime===time?"1px solid #f1d58f":"1px solid rgba(201,164,95,.3)",background:selectedBookingTime===time?"linear-gradient(145deg,#e4c98e,#a77b3c)":"rgba(201,164,95,.08)",color:selectedBookingTime===time?"#21170e":"inherit",cursor:"pointer",fontWeight:750,fontSize:12}}>{time}</button>)}</div>
-                    {getOpenSlotsForDate(new Date(selectedBookingDate+"T12:00:00")).length===0&&<div style={{marginTop:10}}><p style={{fontSize:11,lineHeight:1.5,opacity:.75,margin:"0 0 8px"}}>Η επιχείρηση δεν έχει διαθέσιμο ωράριο καταχωρισμένο για αυτή την ημέρα. Μπορείς να προτείνεις ώρα· το αίτημα θα σταλεί στην επιχείρηση για επιβεβαίωση.</p><label style={{display:"block",fontSize:11,marginBottom:6}}>Προτεινόμενη ώρα</label><input aria-label="Προτεινόμενη ώρα" type="time" value={selectedBookingTime} onChange={event=>setSelectedBookingTime(event.target.value)} style={{width:"100%",padding:12,borderRadius:10,border:"1px solid rgba(201,164,95,.35)",background:"rgba(201,164,95,.08)",color:"inherit",fontSize:15}}/></div>}
+                    {getOpenSlotsForDate(new Date(selectedBookingDate+"T12:00:00")).length===0&&<div style={{marginTop:10}}><p style={{fontSize:11,lineHeight:1.5,opacity:.75,margin:"0 0 8px"}}>Η επιχείρηση δεν έχει διαθέσιμο ωράριο καταχωρισμένο για αυτή την ημέρα. Μπορείς να επιλέξεις ώρα ανά μισή ώρα. Η κράτηση επιβεβαιώνεται αυτόματα.</p><label style={{display:"block",fontSize:11,marginBottom:6}}>Προτεινόμενη ώρα</label><input aria-label="Προτεινόμενη ώρα" type="time" step="1800" value={selectedBookingTime} onChange={event=>setSelectedBookingTime(event.target.value)} style={{width:"100%",padding:12,borderRadius:10,border:"1px solid rgba(201,164,95,.35)",background:"rgba(201,164,95,.08)",color:"inherit",fontSize:15}}/></div>}
                   </div>}
                   <button type="button" disabled={!selectedBookingDate||!selectedBookingTime||chatLoading} onClick={continueWithBookingTime} style={{width:"100%",marginTop:17,padding:13,border:0,borderRadius:12,background:"linear-gradient(135deg,#e0c58d,#a77b3c)",color:"#fff",fontWeight:800,opacity:selectedBookingDate&&selectedBookingTime?1:.45,cursor:selectedBookingDate&&selectedBookingTime?"pointer":"not-allowed"}}>Επιβεβαίωση κράτησης →</button>
                   <div style={{fontSize:10,opacity:.55,textAlign:"center",marginTop:9}}>Εμφανίζονται έως 12 μήνες μπροστά, σύμφωνα με το δηλωμένο ωράριο.</div>
