@@ -556,7 +556,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
           const key=cursor.getFullYear()+"-"+String(cursor.getMonth()+1).padStart(2,"0")+"-"+String(cursor.getDate()).padStart(2,"0");
           const dayName=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"][cursor.getDay()];
           const opening=hours[dayName];
-          const match=typeof opening==="string"?opening.match(/(\\d{1,2}:\\d{2})\\s*[-–]\\s*(\\d{1,2}:\\d{2})/):null;
+          const match=typeof opening==="string"?opening.match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/):null;
           const slots=[];
           if(match){
             const toMinutes=v=>{const [h,m]=v.split(":").map(Number);return h*60+m;};
