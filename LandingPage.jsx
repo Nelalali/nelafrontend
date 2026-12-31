@@ -1134,7 +1134,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   const getOpenSlotsForDate = (date) => {
     const key = date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
-    if (bookingBusinessRecord?.id && Array.isArray(remoteAvailability[key])) return remoteAvailability[key];
+    if (bookingBusinessRecord?.id && Array.isArray(remoteAvailability[key]) && remoteAvailability[key].length > 0) return remoteAvailability[key];
     const weekday = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"][date.getDay()];
     // Keep the calendar usable while the remote availability request is loading
     // or temporarily unavailable. The booking API still validates every slot.
@@ -1189,7 +1189,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     const date=new Date(bookingWindowStart); date.setDate(date.getDate()+i);
     const key=date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
     return {date,key,slots:getOpenSlotsForDate(date)};
-  }).filter(day=>day.slots.length>0);
+  });
   const monthDays=availableCalendarDays.filter(day=>day.date.getFullYear()===bookingMonth.getFullYear()&&day.date.getMonth()===bookingMonth.getMonth());
   const firstWeekdayOffset=(new Date(bookingMonth.getFullYear(),bookingMonth.getMonth(),1).getDay()+6)%7;
   const daysInBookingMonth=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth()+1,0).getDate();
@@ -3020,15 +3020,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                     {Array.from({length:daysInBookingMonth},(_,i)=>{
                       const date=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth(),i+1);
                       const key=date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
-                      const day=monthDays.find(item=>item.key===key); const selected=selectedBookingDate===key;
-                      return <button key={key} type="button" disabled={!day} onClick={()=>{setSelectedBookingDate(key);setSelectedBookingTime("");}} title={day?day.slots.length+" διαθέσιμες ώρες":"Μη διαθέσιμη ημέρα"} style={{minWidth:0,aspectRatio:"1",borderRadius:11,border:selected?"1px solid #f1d58f":day?"1px solid rgba(201,164,95,.28)":"1px solid transparent",background:selected?"linear-gradient(145deg,#e4c98e,#a77b3c)":day?"rgba(201,164,95,.10)":"transparent",color:selected?"#21170e":"inherit",opacity:day?1:.24,cursor:day?"pointer":"default",fontSize:12,fontWeight:day?750:400,position:"relative"}}>{i+1}{day&&<span style={{position:"absolute",bottom:4,left:"50%",transform:"translateX(-50%)",width:4,height:4,borderRadius:"50%",background:selected?"#21170e":"#d6b675"}}/>}</button>;
+                      const day=monthDays.find(item=>item.key===key); const selected=selectedBookingDate===key; const isPast=date<bookingWindowStart;
+                      return <button key={key} type="button" disabled={isPast} onClick={()=>{setSelectedBookingDate(key);setSelectedBookingTime("");}} title={day?.slots.length?day.slots.length+" διαθέσιμες ώρες":"Επίλεξε ημέρα και πρότεινε ώρα"} style={{minWidth:0,aspectRatio:"1",borderRadius:11,border:selected?"1px solid #f1d58f":"1px solid rgba(201,164,95,.28)",background:selected?"linear-gradient(145deg,#e4c98e,#a77b3c)":"rgba(201,164,95,.08)",color:selected?"#21170e":"inherit",opacity:isPast?.24:1,cursor:isPast?"not-allowed":"pointer",fontSize:12,fontWeight:750,position:"relative"}}>{i+1}<span style={{position:"absolute",bottom:4,left:"50%",transform:"translateX(-50%)",width:4,height:4,borderRadius:"50%",background:selected?"#21170e":"#d6b675"}}/></button>;
                     })}
                   </div>
                   <div style={{display:"flex",gap:12,flexWrap:"wrap",fontSize:10,opacity:.7,marginTop:10}}><span>● Διαθέσιμη ημέρα</span><span>◌ Μη διαθέσιμη</span></div>
-                  {monthDays.length===0&&<p style={{fontSize:12,marginTop:13,opacity:.75}}>Δεν υπάρχουν διαθέσιμα ραντεβού αυτόν τον μήνα. Δοκίμασε τον επόμενο.</p>}
+                  {monthDays.length===0&&<p style={{fontSize:12,marginTop:13,opacity:.75}}>Δεν υπάρχουν ημερομηνίες σε αυτόν τον μήνα.</p>}
                   {selectedBookingDate&&<div style={{marginTop:17,paddingTop:15,borderTop:"1px solid rgba(201,164,95,.2)"}}>
                     <strong style={{display:"block",fontSize:12,marginBottom:10,color:"#d6b675",textTransform:"capitalize"}}>{new Date(selectedBookingDate+"T12:00:00").toLocaleDateString("el-GR",{weekday:"long",day:"numeric",month:"long"})} · Ώρες</strong>
                     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(68px,1fr))",gap:7}}>{getOpenSlotsForDate(new Date(selectedBookingDate+"T12:00:00")).map(time=><button key={time} type="button" onClick={()=>setSelectedBookingTime(time)} style={{padding:"11px 6px",borderRadius:10,border:selectedBookingTime===time?"1px solid #f1d58f":"1px solid rgba(201,164,95,.3)",background:selectedBookingTime===time?"linear-gradient(145deg,#e4c98e,#a77b3c)":"rgba(201,164,95,.08)",color:selectedBookingTime===time?"#21170e":"inherit",cursor:"pointer",fontWeight:750,fontSize:12}}>{time}</button>)}</div>
+                    {getOpenSlotsForDate(new Date(selectedBookingDate+"T12:00:00")).length===0&&<div style={{marginTop:10}}><p style={{fontSize:11,lineHeight:1.5,opacity:.75,margin:"0 0 8px"}}>Η επιχείρηση δεν έχει διαθέσιμο ωράριο καταχωρισμένο για αυτή την ημέρα. Μπορείς να προτείνεις ώρα· το αίτημα θα σταλεί στην επιχείρηση για επιβεβαίωση.</p><label style={{display:"block",fontSize:11,marginBottom:6}}>Προτεινόμενη ώρα</label><input aria-label="Προτεινόμενη ώρα" type="time" value={selectedBookingTime} onChange={event=>setSelectedBookingTime(event.target.value)} style={{width:"100%",padding:12,borderRadius:10,border:"1px solid rgba(201,164,95,.35)",background:"rgba(201,164,95,.08)",color:"inherit",fontSize:15}}/></div>}
                   </div>}
                   <button type="button" disabled={!selectedBookingDate||!selectedBookingTime||chatLoading} onClick={continueWithBookingTime} style={{width:"100%",marginTop:17,padding:13,border:0,borderRadius:12,background:"linear-gradient(135deg,#e0c58d,#a77b3c)",color:"#fff",fontWeight:800,opacity:selectedBookingDate&&selectedBookingTime?1:.45,cursor:selectedBookingDate&&selectedBookingTime?"pointer":"not-allowed"}}>Επιβεβαίωση κράτησης →</button>
                   <div style={{fontSize:10,opacity:.55,textAlign:"center",marginTop:9}}>Εμφανίζονται έως 12 μήνες μπροστά, σύμφωνα με το δηλωμένο ωράριο.</div>
