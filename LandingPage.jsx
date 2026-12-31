@@ -263,6 +263,46 @@ function Field({
    MAIN LANDING PAGE
 ========================================================= */
 
+function getOpeningRanges(opening) {
+  if (!opening || typeof opening === "boolean") return [];
+  if (typeof opening === "string") {
+    if (/κλειστ|closed|off/i.test(opening)) return [];
+    const matches = [...opening.matchAll(/(\d{1,2}:\d{2})\s*(?:-|–|—|έως|to)\s*(\d{1,2}:\d{2})/gi)];
+    return matches.map((match) => [match[1], match[2]]);
+  }
+  if (Array.isArray(opening)) {
+    if (opening.length === 2 && opening.every((value) => typeof value === "string" && /^\d{1,2}:\d{2}$/.test(value.trim()))) {
+      return [[opening[0], opening[1]]];
+    }
+    return opening.flatMap(getOpeningRanges);
+  }
+  if (typeof opening === "object") {
+    if (opening.closed === true || opening.isClosed === true || opening.enabled === false) return [];
+    const start = opening.open ?? opening.start ?? opening.from ?? opening.opening;
+    const end = opening.close ?? opening.end ?? opening.to ?? opening.closing;
+    if (start != null && end != null) return getOpeningRanges([String(start), String(end)]);
+    if (opening.hours != null) return getOpeningRanges(opening.hours);
+    if (opening.slots != null) return getOpeningRanges(opening.slots);
+  }
+  return [];
+}
+
+function getWeekdayOpeningHours(hours, weekday) {
+  if (!hours || typeof hours !== "object") return null;
+  const aliases = {
+    monday: ["monday", "mon", "δευτερα", "δευτέρα"],
+    tuesday: ["tuesday", "tue", "tues", "τριτη", "τρίτη"],
+    wednesday: ["wednesday", "wed", "τεταρτη", "τετάρτη"],
+    thursday: ["thursday", "thu", "thur", "thurs", "πεμπτη", "πέμπτη"],
+    friday: ["friday", "fri", "παρασκευη", "παρασκευή"],
+    saturday: ["saturday", "sat", "σαββατο", "σάββατο"],
+    sunday: ["sunday", "sun", "κυριακη", "κυριακή"],
+  };
+  const keys = aliases[weekday] || [weekday];
+  const found = Object.keys(hours).find((key) => keys.includes(String(key).toLocaleLowerCase("el").normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
+  return found ? hours[found] : null;
+}
+
 function normalizeServiceText(value) {
   const original = String(value || "").toLocaleLowerCase("el-GR").normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "").replace(/[ς]/g, "σ")
@@ -545,45 +585,56 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   }, []);
 
   useEffect(() => {
-    if(!showBookingPicker||!bookingBusinessRecord?.code||!API_BASE_URL)return;
-    const from=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth(),1);
-    const to=new Date(bookingMonth.getFullYear(),bookingMonth.getMonth()+1,1);
-    let cancelled=false;
-    const params=new URLSearchParams({from:from.toISOString(),to:to.toISOString()});
-    fetch(`${API_BASE_URL.replace(/\/api$/i,"")}/api/businesses/${encodeURIComponent(bookingBusinessRecord.code)}/availability?${params}`)
-      .then(r=>r.ok?r.json():Promise.reject(new Error("Availability unavailable")))
-      .then(data=>{
-        if(cancelled)return;
-        const busy=Array.isArray(data.busy)?data.busy:[];
-        const services=bookingBusinessRecord.services||[];
-        const selected=services.find(s=>String(s.name||s).toLowerCase()===String(bookingService).toLowerCase());
-        const duration=Math.max(15,Number(selected?.duration)||30);
-        const hours=bookingBusinessRecord.openingHours||{};
-        const days={};
-        const cursor=new Date(from);
-        while(cursor<to){
-          const key=cursor.getFullYear()+"-"+String(cursor.getMonth()+1).padStart(2,"0")+"-"+String(cursor.getDate()).padStart(2,"0");
-          const dayName=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"][cursor.getDay()];
-          const opening=hours[dayName];
-          const match=typeof opening==="string"?opening.match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/):null;
-          const slots=[];
-          if(match){
-            const toMinutes=v=>{const [h,m]=v.split(":").map(Number);return h*60+m;};
-            for(let minute=toMinutes(match[1]);minute+duration<=toMinutes(match[2]);minute+=30){
-              const slot=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
-              const start=new Date(cursor);start.setHours(Math.floor(minute/60),minute%60,0,0);
-              const end=new Date(start.getTime()+duration*60000);
-              if(start<=new Date())continue;
-              const overlap=busy.some(item=>new Date(item.starts_at)<end&&new Date(item.ends_at)>start);
-              if(!overlap)slots.push(slot);
+    if (!showBookingPicker || !bookingBusinessRecord?.code || !API_BASE_URL) return;
+    const from = new Date(bookingMonth.getFullYear(), bookingMonth.getMonth(), 1);
+    const to = new Date(bookingMonth.getFullYear(), bookingMonth.getMonth() + 1, 1);
+    let cancelled = false;
+    const params = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+    fetch(`${API_BASE_URL.replace(/\/api$/i, "")}/api/businesses/${encodeURIComponent(bookingBusinessRecord.code)}/availability?${params}`)
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error("Availability unavailable")))
+      .then((data) => {
+        if (cancelled) return;
+        const busy = Array.isArray(data.busy) ? data.busy : Array.isArray(data.bookings) ? data.bookings : Array.isArray(data.appointments) ? data.appointments : [];
+        const services = bookingBusinessRecord.services || [];
+        const selected = services.find((service) => String(service.name || service).toLocaleLowerCase() === String(bookingService).toLocaleLowerCase());
+        const duration = Math.max(15, Number(selected?.duration) || 30);
+        const hours = bookingBusinessRecord.openingHours || {};
+        const days = {};
+        const cursor = new Date(from);
+        while (cursor < to) {
+          const key = cursor.getFullYear() + "-" + String(cursor.getMonth() + 1).padStart(2, "0") + "-" + String(cursor.getDate()).padStart(2, "0");
+          const weekday = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"][cursor.getDay()];
+          const ranges = getOpeningRanges(getWeekdayOpeningHours(hours, weekday));
+          const slots = [];
+          const toMinutes = (value) => { const [hour, minute] = String(value).split(":").map(Number); return hour * 60 + minute; };
+          for (const [rangeStart, rangeEnd] of ranges) {
+            for (let minute = toMinutes(rangeStart); minute + duration <= toMinutes(rangeEnd); minute += 30) {
+              const slot = String(Math.floor(minute / 60)).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0");
+              const start = new Date(cursor);
+              start.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
+              const end = new Date(start.getTime() + duration * 60000);
+              if (start <= new Date()) continue;
+              const overlap = busy.some((item) => {
+                const busyStart = new Date(item.starts_at || item.startsAt || item.start);
+                const busyEnd = new Date(item.ends_at || item.endsAt || item.end);
+                return !Number.isNaN(busyStart.getTime()) && !Number.isNaN(busyEnd.getTime()) && busyStart < end && busyEnd > start;
+              });
+              if (!overlap && !slots.includes(slot)) slots.push(slot);
             }
           }
-          days[key]=slots;cursor.setDate(cursor.getDate()+1);
+          days[key] = slots;
+          cursor.setDate(cursor.getDate() + 1);
         }
         setRemoteAvailability(days);
-      }).catch(err=>console.error("NELA business availability:",err));
-    return()=>{cancelled=true;};
-  },[showBookingPicker,bookingBusinessRecord?.code,bookingMonth,bookingService]);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error("NELA business availability:", error);
+          setRemoteAvailability({});
+        }
+      });
+    return () => { cancelled = true; };
+  }, [showBookingPicker, bookingBusinessRecord?.code, bookingMonth, bookingService]);
 
   useEffect(() => {
     if (!chatLoading && mode === "chat") {
