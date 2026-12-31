@@ -1188,8 +1188,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     return (Array.isArray(data.businesses)?data.businesses:[]).map(item=>({
       id:item.id||item.public_code,code:item.public_code||item.code,businessName:item.display_name||item.businessName,
       category:item.category,area:item.area,city:item.city,address:item.address,
-      services:(Array.isArray(item.services)?item.services:[]).map(s=>typeof s==="string"?s:s?.name).filter(Boolean),
-      serviceDetails:Array.isArray(item.services)?item.services:[],openingHours:item.opening_hours||item.openingHours||{}
+      services:(Array.isArray(item.services)?item.services:[]).filter(s=>typeof s==="string" || s?.active !== false).map(s=>typeof s==="string"?s:s?.name).filter(Boolean),
+      serviceDetails:(Array.isArray(item.services)?item.services:[]).filter(s=>typeof s==="string" || s?.active !== false),openingHours:item.opening_hours||item.openingHours||{}
     }));
   };
 
