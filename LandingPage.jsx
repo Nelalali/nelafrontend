@@ -268,6 +268,35 @@ function normalizeServiceText(value) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[ς]/g, "σ")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
+function getBookingIntakeQuestions(category, service) {
+  const type = normalizeServiceText(category);
+  const svc = normalizeServiceText(service);
+  if (/dent|odont|οδοντ/.test(type) || /δοντι|σφραγ|απονευρ|εμφυτευ|καθαρισμο δοντι/.test(svc)) return [
+    "Ποιος είναι ο βασικός λόγος της επίσκεψης; Για παράδειγμα, έλεγχος, καθαρισμός, πόνος, σφράγισμα ή κάτι άλλο;",
+    "Έχεις κάποιο σύμπτωμα, όπως πόνο, ευαισθησία, πρήξιμο ή αιμορραγία; Αν ναι, σε ποιο σημείο;",
+    "Τι θα ήθελες να αξιολογήσει ή να κάνει ο οδοντίατρος; Αν δεν είσαι σίγουρος/η, γράψε «να το αξιολογήσει ο γιατρός»."
+  ];
+  if (/ophthalm|οφθαλμ|optician|οπτικ/.test(type) || /ματι|ορασ|γυαλ|φακους/.test(svc)) return [
+    "Ποιος είναι ο λόγος της επίσκεψης; Έλεγχος όρασης, νέα ή αλλαγή γυαλιών, φακοί επαφής ή κάποιο πρόβλημα στα μάτια;",
+    "Έχεις συμπτώματα όπως θολή όραση, πόνο, κοκκίνισμα, ξηρότητα ή πονοκεφάλους; Από πότε;",
+    "Θέλεις κυρίως έλεγχο/μέτρηση βαθμών, αξιολόγηση συμπτωμάτων ή συνταγή για γυαλιά ή φακούς;"
+  ];
+  if (/doctor|ιατρ|physician|παθολογ|καρδιολογ|δερματολογ|ορθοπαιδ|γυναικολ|παιδιατρ|νευρολογ/.test(type)) return [
+    "Ποιος είναι ο λόγος του ραντεβού και τι θα ήθελες να αξιολογήσει ο γιατρός;",
+    "Τι συμπτώματα έχεις, σε ποιο σημείο και από πότε εμφανίστηκαν;",
+    "Υπάρχει κάτι σχετικό που θα ήταν χρήσιμο να γνωρίζει ο γιατρός, όπως προηγούμενη εξέταση ή αγωγή; Μην αναφέρεις στοιχεία που δεν θέλεις να μοιραστείς."
+  ];
+  if (/hair|κομμω|salon/.test(type)) return [
+    "Τι αποτέλεσμα θα ήθελες να πετύχεις; Αν αφορά βαφή, μπορείς να περιγράψεις το τωρινό και το επιθυμητό χρώμα;"
+  ];
+  if (/barber|κουρει|ανδρικ/.test(type)) return [
+    "Υπάρχει κάποια προτίμηση για το κούρεμα, όπως μήκος ή στυλ; Αν όχι, μπορούμε να προχωρήσουμε με απλό κούρεμα."
+  ];
+  if (/beauty|αισθητ|spa|massage|μασαζ/.test(type)) return [
+    "Υπάρχει κάποια προτίμηση ή ανάγκη που θα θέλατε να γνωρίζει ο/η επαγγελματίας πριν από το ραντεβού;"
+  ];
+  return [];
+}
 function findMatchingBusinessService(services, customerText) {
   const active = (Array.isArray(services) ? services : []).filter((item) => typeof item === "string" || item?.active !== false);
   if (!active.length) return null;
@@ -364,6 +393,9 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
   const [pendingBookingService, setPendingBookingService] = useState(false);
   const [bookingService, setBookingService] = useState("");
   const [bookingNeedsServiceDetail, setBookingNeedsServiceDetail] = useState(false);
+  const [bookingIntakeQuestions, setBookingIntakeQuestions] = useState([]);
+  const [bookingIntakeAnswers, setBookingIntakeAnswers] = useState([]);
+  const [bookingIntakeIndex, setBookingIntakeIndex] = useState(0);
   const [bookingMonth, setBookingMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const chatMessagesRef = useRef(null);
   const chatInputRef = useRef(null);
@@ -1061,6 +1093,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
           customerEmail: currentUser.email || "",
           customerPhone: currentUser.phone || currentUser.mobile || currentUser.telephone || "",
           serviceName: bookingService,
+          notes: bookingIntakeAnswers.map((answer, index) => (bookingIntakeQuestions[index] || "Πληροφορία") + " " + answer).join("\\n").slice(0, 1000),
           startsAt: new Date(selectedBookingDate + "T" + selectedBookingTime + ":00").toISOString(),
           endsAt: new Date(new Date(selectedBookingDate + "T" + selectedBookingTime + ":00").getTime() + Math.max(15, Number((bookingBusinessRecord.serviceDetails || []).find(s => String(s.name || s).toLowerCase() === String(bookingService).toLowerCase())?.duration) || 30) * 60000).toISOString(),
         }),
@@ -1237,6 +1270,26 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       return;
     }
 
+    if (!skipBookingFlow && bookingIntakeQuestions.length && bookingIntakeIndex < bookingIntakeQuestions.length) {
+      const answers = [...bookingIntakeAnswers, text];
+      const nextIndex = bookingIntakeIndex + 1;
+      setBookingIntakeAnswers(answers);
+      setBookingIntakeIndex(nextIndex);
+      if (nextIndex < bookingIntakeQuestions.length) {
+        appendBookingAssistantMessage(text, bookingIntakeQuestions[nextIndex]);
+      } else {
+        appendBookingAssistantMessage(text, "Ευχαριστώ, κατέγραψα τις πληροφορίες για τον/την επαγγελματία. Διάλεξε τώρα ημέρα και ώρα από το ημερολόγιο.");
+        setBookingIntakeQuestions([]);
+        setBookingIntakeIndex(0);
+        setRemoteAvailability({});
+        setShowBookingPicker(true);
+        setSelectedBookingDate("");
+        setSelectedBookingTime("");
+        setBookingMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));
+      }
+      return;
+    }
+
     if (!skipBookingFlow && pendingBookingService) {
       let selected = bookingBusinessRecord;
       if (!selected?.id) {
@@ -1276,6 +1329,15 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       setBookingService(matchedService);
       setBookingNeedsServiceDetail(false);
       setPendingBookingService(false);
+      const intakeQuestions = getBookingIntakeQuestions(selected.category, matchedService);
+      if (intakeQuestions.length) {
+        setBookingService(matchedService);
+        setBookingIntakeQuestions(intakeQuestions);
+        setBookingIntakeAnswers([]);
+        setBookingIntakeIndex(0);
+        appendBookingAssistantMessage(text, intakeQuestions[0]);
+        return;
+      }
       appendBookingAssistantMessage(text, "Τέλεια! Επιλέχθηκε η " + selected.businessName + " (" + selected.code + ") και η υπηρεσία " + matchedService + ". Διάλεξε τώρα ημέρα και ώρα από το ημερολόγιο.");
       setShowBookingPicker(true);
       setRemoteAvailability({});
