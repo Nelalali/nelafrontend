@@ -1168,7 +1168,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       if (["cancelled","canceled"].includes(String(b.status || "").toLowerCase())) return false;
       return String(b.date || b.datetime || "").slice(0,10) === key && String(b.time || "").slice(0,5) === time;
     });
-    if (Array.isArray(hours)) return hours.filter((time) => { const p = String(time).split(":").map(Number); if (p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return false; const d = new Date(date); d.setHours(p[0],p[1],0,0); return d > new Date() && !isOccupied(String(time).slice(0,5)); });
+    if (Array.isArray(hours)) return hours.filter((time) => { const p = String(time).split(":").map(Number); if (p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || p[1] % 30 !== 0) return false; const d = new Date(date); d.setHours(p[0],p[1],0,0); return d > new Date() && !isOccupied(String(time).slice(0,5)); });
     const match = String(hours).match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/);
     if (!match) return [];
     const mins = (v) => { const p = v.split(":").map(Number); return p[0] * 60 + p[1]; };
