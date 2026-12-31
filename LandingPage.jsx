@@ -263,6 +263,39 @@ function Field({
    MAIN LANDING PAGE
 ========================================================= */
 
+function normalizeServiceText(value) {
+  return String(value || "").toLocaleLowerCase("el-GR").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/[ς]/g, "σ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+function findMatchingBusinessService(services, customerText) {
+  const active = (Array.isArray(services) ? services : []).filter((item) => typeof item === "string" || item?.active !== false);
+  if (!active.length) return null;
+  const input = normalizeServiceText(customerText);
+  const aliases = [
+    [/κουρεμ|kour|haircut|fade/u, ["κουρεμα", "ανδρικο κουρεμα", "γυναικειο κουρεμα", "haircut", "fade"]],
+    [/μουσι|γενειαδ|beard/u, ["περιποιηση γενειαδας", "τριμαρισμα γενειαδας", "beard trim"]],
+    [/ξυρισ|shav/u, ["ξυρισμα", "παραδοσιακο ξυρισμα", "shave"]],
+    [/βαφ|color/u, ["βαφη", "βαψιμο", "χρωμα", "color"]],
+    [/χτενισ|styling/u, ["χτενισμα", "styling"]],
+    [/μανικ|nail|gel/u, ["μανικιουρ", "ημιμονιμο", "gel"]],
+    [/πεντικ/u, ["πεντικιουρ"]]
+  ];
+  const aliasesForInput = aliases.find(([pattern]) => pattern.test(input))?.[1] || [];
+  const scored = active.map((item) => {
+    const name = typeof item === "string" ? item : item?.name;
+    const candidate = normalizeServiceText(name);
+    if (!candidate) return null;
+    let score = candidate === input ? 100 : (candidate.includes(input) || input.includes(candidate) ? 80 : 0);
+    if (!score && aliasesForInput.some(alias => candidate === normalizeServiceText(alias) || candidate.includes(normalizeServiceText(alias)) || normalizeServiceText(alias).includes(candidate))) score = 70;
+    if (!score) score = input.split(" ").filter(word => word.length > 2 && candidate.includes(word)).length * 10;
+    return score ? { name, score } : null;
+  }).filter(Boolean).sort((a,b) => b.score-a.score);
+  if (scored.length) return scored[0].name;
+  if (active.length === 1) return typeof active[0] === "string" ? active[0] : active[0]?.name;
+  return null;
+}
+
 export default function LandingPage({ defaultMode = "home" } = {}) {
   const [mode, setMode] = useState(defaultMode);
 
@@ -1137,7 +1170,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
       const selected = matches[0];
       const normalized = text.toLocaleLowerCase("el-GR");
-      const matchedService = (selected.services || []).find((item) => normalized.includes(String(item).toLocaleLowerCase("el-GR")));
+      const matchedService = findMatchingBusinessService(selected.services, normalized);
       setBookingBusinessRecord(selected);
       setBookingBusiness(selected.businessName + " (" + selected.code + ")");
       setPendingBookingBusiness(false);
@@ -1187,7 +1220,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       setBookingBusinessRecord(selected);
       setBookingBusiness(selected.businessName + " (" + selected.code + ")");
       setPendingBookingBusiness(false);
-      const matchedService = (selected.services || []).find((item) => String(item).toLocaleLowerCase("el-GR") === String(bookingService).toLocaleLowerCase("el-GR"));
+      const matchedService = findMatchingBusinessService(selected.services, bookingService);
       if (matchedService && !bookingNeedsServiceDetail) {
         appendBookingAssistantMessage(text, "Τέλεια! Επιλέχθηκε η " + selected.businessName + " (" + selected.code + ") και η υπηρεσία " + matchedService + ". Διάλεξε ημέρα και ώρα από το ημερολόγιο.");
         setShowBookingPicker(true);
@@ -1230,14 +1263,12 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       }
 
       const normalizedService = text.toLocaleLowerCase("el-GR");
-      const matchedService = (selected.services || []).find((item) =>
-        normalizedService === String(item).toLocaleLowerCase("el-GR") ||
-        normalizedService.includes(String(item).toLocaleLowerCase("el-GR")) ||
-        String(item).toLocaleLowerCase("el-GR").includes(normalizedService)
-      );
+      const matchedService = findMatchingBusinessService(selected.services, normalizedService);
       if (!matchedService) {
-        const choices = (selected.services || []).join(", ");
-        appendBookingAssistantMessage(text, "Η υπηρεσία δεν βρέθηκε ακριβώς στον κατάλογο της " + selected.businessName + ". " + (choices ? "Διαθέσιμες υπηρεσίες: " + choices + ". " : "") + "Ποια από αυτές θέλεις;");
+        const choices = (selected.services || []).filter(item => typeof item === "string" || item?.active !== false).map(item => typeof item === "string" ? item : item?.name).filter(Boolean).join(", ");
+        appendBookingAssistantMessage(text, choices
+          ? "Δεν κατάφερα να αντιστοιχίσω με σιγουριά αυτό που ζήτησες. Οι διαθέσιμες υπηρεσίες είναι: " + choices + ". Ποια προτιμάς;"
+          : "Η επιχείρηση δεν έχει καταχωρίσει ακόμη ενεργές υπηρεσίες για online κράτηση. Θα χρειαστεί να τις προσθέσει από τον επαγγελματικό λογαριασμό της.");
         setPendingBookingService(true);
         return;
       }
