@@ -1266,6 +1266,15 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       setPendingBookingBusiness(false);
       const matchedService = findMatchingBusinessService(selected.services, bookingService);
       if (matchedService && !bookingNeedsServiceDetail) {
+        setBookingService(matchedService);
+        const intakeQuestions = getBookingIntakeQuestions(selected.category, matchedService);
+        if (intakeQuestions.length) {
+          setBookingIntakeQuestions(intakeQuestions);
+          setBookingIntakeAnswers([]);
+          setBookingIntakeIndex(0);
+          appendBookingAssistantMessage(text, intakeQuestions[0]);
+          return;
+        }
         appendBookingAssistantMessage(text, "Τέλεια! Επιλέχθηκε η " + selected.businessName + " (" + selected.code + ") και η υπηρεσία " + matchedService + ". Διάλεξε ημέρα και ώρα από το ημερολόγιο.");
         setShowBookingPicker(true);
         setRemoteAvailability({});
