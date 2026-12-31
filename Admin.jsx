@@ -124,7 +124,7 @@ export default function Admin() {
       const bookingEnd=new Date(bookingStart.getTime()+(Number(booking.duration)||30)*60000);
       return !Number.isNaN(bookingStart.getTime())&&bookingStart<end&&bookingEnd>start;
     });
-    if(overlapping.length&&!window.confirm(`Υπάρχουν ήδη ${overlapping.length} ραντεβού σε αυτό το διάστημα. Ο αποκλεισμός δεν θα ακυρώσει τις υπάρχουσες κρατήσεις. Θέλεις να συνεχίσεις;`))return;
+    if(overlapping.length){setToast(`Δεν μπορεί να κλείσει αυτό το διάστημα: υπάρχουν ήδη ${overlapping.length} ραντεβού. Ακύρωσε ή μετέφερε πρώτα τις κρατήσεις.`);return;}
     try{
       const d=await ownerApi("/api/owner/availability-blocks",{method:"POST",body:JSON.stringify({startsAt:start.toISOString(),endsAt:end.toISOString(),employeeName:blockEmployee,reason:blockFullDay?"Κλειστή ημέρα από την επιχείρηση":"Αποκλεισμός ωρών από το ημερολόγιο"})});
       setBlocks(old=>[...old,d.block]);setToast(blockFullDay?"Η ημέρα αποκλείστηκε για νέες κρατήσεις.":"Οι ώρες αποκλείστηκαν για νέες κρατήσεις.");
