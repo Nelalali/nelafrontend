@@ -46,6 +46,7 @@ export default function Admin() {
   const [blockDate,setBlockDate]=useState(new Date().toISOString().slice(0,10));
   const [blockStartTime,setBlockStartTime]=useState("09:00");
   const [blockEndTime,setBlockEndTime]=useState("18:00");
+  const [blockFullDay,setBlockFullDay]=useState(false);
   const [blockEmployee,setBlockEmployee]=useState("");
   const [loadingRemote,setLoadingRemote]=useState(true);
 
@@ -112,7 +113,23 @@ export default function Admin() {
   }
   async function addStaff(e){e.preventDefault();if(!staffName.trim())return;try{const d=await ownerApi("/api/owner/staff",{method:"POST",body:JSON.stringify({fullName:staffName.trim(),email:staffEmail.trim()})});setStaff(old=>[...old,d.staff]);setStaffName("");setStaffEmail("");setToast("Ο υπάλληλος προστέθηκε.");}catch(error){setToast(error.message);}}
   async function removeStaff(id){try{await ownerApi("/api/owner/staff/"+id,{method:"DELETE"});setStaff(old=>old.filter(x=>String(x.id)!==String(id)));}catch(error){setToast(error.message);}}
-  async function addBlock(e){e.preventDefault();const start=new Date(blockDate+"T"+blockStartTime+":00"),end=new Date(blockDate+"T"+blockEndTime+":00");if(end<=start){setToast("Η λήξη πρέπει να είναι μετά την έναρξη.");return;}try{const d=await ownerApi("/api/owner/availability-blocks",{method:"POST",body:JSON.stringify({startsAt:start.toISOString(),endsAt:end.toISOString(),employeeName:blockEmployee,reason:"Αποκλεισμός από το ημερολόγιο"})});setBlocks(old=>[...old,d.block]);setToast("Το διάστημα αποκλείστηκε.");}catch(error){setToast("Δεν έγινε ο αποκλεισμός: "+error.message);}}
+  async function addBlock(e){
+    e.preventDefault();
+    const start=new Date(blockDate+"T"+(blockFullDay?"00:00":blockStartTime)+":00");
+    const end=blockFullDay?new Date(new Date(blockDate+"T00:00:00").getTime()+24*60*60*1000):new Date(blockDate+"T"+blockEndTime+":00");
+    if(end<=start){setToast("Η λήξη πρέπει να είναι μετά την έναρξη.");return;}
+    const overlapping=activeBookings.filter(booking=>{
+      if(blockEmployee && booking.employee && booking.employee!==blockEmployee)return false;
+      const bookingStart=new Date(String(booking.date||"")+"T"+String(booking.time||"00:00")+":00");
+      const bookingEnd=new Date(bookingStart.getTime()+(Number(booking.duration)||30)*60000);
+      return !Number.isNaN(bookingStart.getTime())&&bookingStart<end&&bookingEnd>start;
+    });
+    if(overlapping.length&&!window.confirm(`Υπάρχουν ήδη ${overlapping.length} ραντεβού σε αυτό το διάστημα. Ο αποκλεισμός δεν θα ακυρώσει τις υπάρχουσες κρατήσεις. Θέλεις να συνεχίσεις;`))return;
+    try{
+      const d=await ownerApi("/api/owner/availability-blocks",{method:"POST",body:JSON.stringify({startsAt:start.toISOString(),endsAt:end.toISOString(),employeeName:blockEmployee,reason:blockFullDay?"Κλειστή ημέρα από την επιχείρηση":"Αποκλεισμός ωρών από το ημερολόγιο"})});
+      setBlocks(old=>[...old,d.block]);setToast(blockFullDay?"Η ημέρα αποκλείστηκε για νέες κρατήσεις.":"Οι ώρες αποκλείστηκαν για νέες κρατήσεις.");
+    }catch(error){setToast("Δεν έγινε ο αποκλεισμός: "+error.message);}
+  }
   async function removeBlock(id){try{await ownerApi("/api/owner/availability-blocks/"+id,{method:"DELETE"});setBlocks(old=>old.filter(x=>String(x.id)!==String(id)));}catch(error){setToast(error.message);}}
   function editService(service) { setEditingService(service.id); setServiceForm({ name: service.name, price: String(service.price ?? 0), duration: String(service.duration ?? 30) }); setShowServiceForm(true); }
   async function toggleService(id) {
@@ -159,16 +176,17 @@ export default function Admin() {
           <section className="panel calendar-panel">
             <div className="calendar-toolbar"><label>Επίλεξε ημέρα <input type="date" value={selectedDate} onChange={(e)=>setSelectedDate(e.target.value)} /></label><span>{bookings.filter(b=>!isCancelled(b)&&String(getBookingDate(b)).slice(0,10)===selectedDate).length} ραντεβού</span></div>
             {bookings.filter(b=>!isCancelled(b)&&String(getBookingDate(b)).slice(0,10)===selectedDate).sort((x,y)=>String(x.time||"").localeCompare(String(y.time||""))).map((b,i)=><div className="calendar-event" key={b.id??i}><div className="event-time">{timeLabel(b.time||getBookingDate(b))}</div><div className="event-marker"/><div className="event-info"><b>{b.service||"Ραντεβού"}</b><span>{getName(b)} · {b.phone||"Χωρίς τηλέφωνο"}</span></div><Status status={getStatus(b)}/><button className="tiny-action" onClick={()=>setPage("appointments")}>Λεπτομέρειες</button></div>)}
-            {!bookings.some(b=>!isCancelled(b)&&String(getBookingDate(b)).slice(0,10)===selectedDate)&&<Empty icon="▣" title="Ελεύθερη ημέρα" text="Δεν υπάρχουν καταχωρημένα ραντεβού για αυτή την ημερομηνία."/>}
+            {blocks.filter(block=>new Date(block.starts_at).toLocaleDateString("en-CA",{timeZone:"Europe/Athens"})===selectedDate).map(block=><div className="calendar-event" key={"block-"+block.id}><div className="event-time">{timeLabel(block.starts_at)} – {timeLabel(block.ends_at)}</div><div className="event-marker"/><div className="event-info"><b>Μη διαθέσιμο · {block.reason||"Αποκλεισμός"}</b><span>{block.employee_name||"Όλη η επιχείρηση"}</span></div><span className="status-pill cancelled">Κλειστό</span><button className="tiny-action danger" onClick={()=>removeBlock(block.id)}>Άρση</button></div>)}
+            {!bookings.some(b=>!isCancelled(b)&&String(getBookingDate(b)).slice(0,10)===selectedDate)&&!blocks.some(block=>new Date(block.starts_at).toLocaleDateString("en-CA",{timeZone:"Europe/Athens"})===selectedDate)&&<Empty icon="▣" title="Ελεύθερη ημέρα" text="Δεν υπάρχουν ραντεβού ή αποκλεισμένα διαστήματα για αυτή την ημερομηνία."/>}
           </section>
           <section className="panel" style={{marginTop:18}}>
             <div className="panel-heading"><div><h2>Αποκλεισμός διαθεσιμότητας</h2><p>Κλείσε ολόκληρη ημέρα, συγκεκριμένες ώρες ή μόνο έναν υπάλληλο.</p></div></div>
             <form className="service-form" onSubmit={addBlock}>
               <label>Ημερομηνία<input type="date" required value={blockDate} onChange={e=>setBlockDate(e.target.value)}/></label>
-              <label>Από<input type="time" required value={blockStartTime} onChange={e=>setBlockStartTime(e.target.value)}/></label>
-              <label>Έως<input type="time" required value={blockEndTime} onChange={e=>setBlockEndTime(e.target.value)}/></label>
+              <label style={{display:"flex",alignItems:"center",gap:10}}><input type="checkbox" checked={blockFullDay} onChange={e=>setBlockFullDay(e.target.checked)}/> Κλείσιμο ολόκληρης ημέρας</label>
+              {!blockFullDay&&<><label>Από<input type="time" required value={blockStartTime} onChange={e=>setBlockStartTime(e.target.value)}/></label><label>Έως<input type="time" required value={blockEndTime} onChange={e=>setBlockEndTime(e.target.value)}/></label></>}
               <label>Υπάλληλος<select value={blockEmployee} onChange={e=>setBlockEmployee(e.target.value)}><option value="">Όλη η επιχείρηση</option>{staff.filter(x=>x.active).map(x=><option key={x.id} value={x.full_name}>{x.full_name}</option>)}</select></label>
-              <button className="admin-btn primary" type="submit">Αποκλεισμός ωρών</button>
+              <button className="admin-btn primary" type="submit">{blockFullDay?"Κλείσιμο ημέρας":"Αποκλεισμός ωρών"}</button>
             </form>
             <div className="table-wrap"><table><thead><tr><th>ΗΜΕΡΟΜΗΝΙΑ</th><th>ΩΡΕΣ</th><th>ΥΠΑΛΛΗΛΟΣ</th><th/></tr></thead><tbody>
               {blocks.map(block=><tr key={block.id}><td>{dateLabel(block.starts_at)}</td><td>{timeLabel(block.starts_at)} – {timeLabel(block.ends_at)}</td><td>{block.employee_name||"Όλη η επιχείρηση"}</td><td><button className="tiny-action danger" onClick={()=>removeBlock(block.id)}>Άρση</button></td></tr>)}
