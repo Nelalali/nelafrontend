@@ -264,9 +264,18 @@ function Field({
 ========================================================= */
 
 function normalizeServiceText(value) {
-  return String(value || "").toLocaleLowerCase("el-GR").normalize("NFD")
+  const original = String(value || "").toLocaleLowerCase("el-GR").normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "").replace(/[ς]/g, "σ")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const greeklish = original
+    .replace(/oy/g, "ου").replace(/ou/g, "ου")
+    .replace(/th/g, "θ").replace(/ps/g, "ψ").replace(/ks/g, "ξ")
+    .replace(/ch/g, "χ").replace(/tz/g, "τζ").replace(/ts/g, "τσ")
+    .replace(/mp/g, "μπ").replace(/nt/g, "ντ").replace(/gk/g, "γκ")
+    .replace(/ai/g, "αι").replace(/ei/g, "ει").replace(/oi/g, "οι")
+    .replace(/y/g, "ι")
+    .replace(/[a-z]/g, letter => ({a:"α",b:"β",c:"κ",d:"δ",e:"ε",f:"φ",g:"γ",h:"η",i:"ι",j:"τζ",k:"κ",l:"λ",m:"μ",n:"ν",o:"ο",p:"π",q:"κ",r:"ρ",s:"σ",t:"τ",u:"υ",v:"β",w:"ω",x:"χ",z:"ζ"}[letter] || letter));
+  return original === greeklish ? original : original + " " + greeklish;
 }
 function getBookingIntakeQuestions(category, service) {
   const type = normalizeServiceText(category);
@@ -1212,7 +1221,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
     // Detect a service/category directly from the customer's message.
     // This also handles a service answer after NELA asks "what kind of appointment?".
-    const normalizedText = text.toLocaleLowerCase("el-GR");
+    const normalizedText = normalizeServiceText(text);
     const accountingIntent = /(λογιστ|λογιστικ)/i.test(normalizedText);
     const serviceIntent = /(κούρεμ|κουρεμ|barber|fade|ξυρισμ|χτένισ|βαφ(ή|η)|ανταύγει|κομμωτ|μανικιούρ|πεντικιούρ|νύχ|νυχι|gel|ημιμόνιμ|καθαρισμ(ό|ο) προσώπου|μασάζ|massage|οδοντ|δοντι|σφραγισμ|απονεύρωσ|εμφύτευμ|οφθαλμ|οφθαλμίατρ|γιατρ|ιατρ|παθολογ|καρδιολογ|δερματολογ|ορθοπαιδ|γυναικολ|κτηνιατρ|φυσικοθεραπε|ψυχολόγ|λογιστ|λογιστικ|φορολογ|δήλωσ(η|εις)|συμβουλευτικ|δικηγορ|γυμναστικ|personal training)/i.test(normalizedText);
     const bookingIntent = /\\b(book|booking|appointment|reservation)\\b|ραντεβού|κλείσ(ω|ουμε)|κρατήσ(ω|ουμε)/i.test(text);
