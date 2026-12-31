@@ -1125,7 +1125,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
           customerEmail: currentUser.email || "",
           customerPhone: currentUser.phone || currentUser.mobile || currentUser.telephone || "",
           serviceName: bookingService,
-          notes: bookingIntakeAnswers.map((answer, index) => (bookingIntakeQuestions[index] || "Πληροφορία") + " " + answer).join("\\n").slice(0, 1000),
+          notes: bookingIntakeAnswers.map((answer, index) => (bookingIntakeQuestions[index] || "Πληροφορία") + " " + answer).join("\n").slice(0, 1000),
           startsAt: new Date(selectedBookingDate + "T" + selectedBookingTime + ":00").toISOString(),
           endsAt: new Date(new Date(selectedBookingDate + "T" + selectedBookingTime + ":00").getTime() + Math.max(15, Number((bookingBusinessRecord.serviceDetails || []).find(s => String(s.name || s).toLowerCase() === String(bookingService).toLowerCase())?.duration) || 30) * 60000).toISOString(),
         }),
