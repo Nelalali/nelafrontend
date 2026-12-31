@@ -594,7 +594,7 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       .then((response) => response.ok ? response.json() : Promise.reject(new Error("Availability unavailable")))
       .then((data) => {
         if (cancelled) return;
-        const busy = Array.isArray(data.busy) ? data.busy : Array.isArray(data.bookings) ? data.bookings : Array.isArray(data.appointments) ? data.appointments : [];
+        const busy = [...(Array.isArray(data.busy) ? data.busy : Array.isArray(data.bookings) ? data.bookings : Array.isArray(data.appointments) ? data.appointments : []), ...(Array.isArray(data.blocks) ? data.blocks : [])];
         const services = bookingBusinessRecord.services || [];
         const selected = services.find((service) => String(service.name || service).toLocaleLowerCase() === String(bookingService).toLocaleLowerCase());
         const duration = Math.max(15, Number(selected?.duration) || 30);
