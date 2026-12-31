@@ -1132,6 +1132,9 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       saveChatHistory([...chatMessages,userMessage,assistantMessage]);
       setSelectedBookingDate("");
       setSelectedBookingTime("");
+      setBookingIntakeQuestions([]);
+      setBookingIntakeAnswers([]);
+      setBookingIntakeIndex(0);
     } catch (bookingError) {
       setError(bookingError.message || "Δεν ήταν δυνατή η ολοκλήρωση της κράτησης.");
       setShowBookingPicker(true);
@@ -1287,8 +1290,6 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
         appendBookingAssistantMessage(text, bookingIntakeQuestions[nextIndex]);
       } else {
         appendBookingAssistantMessage(text, "Ευχαριστώ, κατέγραψα τις πληροφορίες για τον/την επαγγελματία. Διάλεξε τώρα ημέρα και ώρα από το ημερολόγιο.");
-        setBookingIntakeQuestions([]);
-        setBookingIntakeIndex(0);
         setRemoteAvailability({});
         setShowBookingPicker(true);
         setSelectedBookingDate("");
