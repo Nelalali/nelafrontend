@@ -1210,6 +1210,14 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       if (matchedService) {
         setBookingService(matchedService);
         setBookingNeedsServiceDetail(false);
+        const intakeQuestions = getBookingIntakeQuestions(selected.category, matchedService);
+        if (intakeQuestions.length) {
+          setBookingIntakeQuestions(intakeQuestions);
+          setBookingIntakeAnswers([]);
+          setBookingIntakeIndex(0);
+          appendBookingAssistantMessage(text, "Βρήκα την " + selected.businessName + ". " + intakeQuestions[0]);
+          return;
+        }
         appendBookingAssistantMessage(text, "Βρήκα την " + selected.businessName + " με κωδικό " + selected.code + ". Η υπηρεσία είναι " + matchedService + ". Διάλεξε διαθέσιμη ημέρα και ώρα από το ημερολόγιο.");
         setRemoteAvailability({});
         setShowBookingPicker(true);
