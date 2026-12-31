@@ -1134,8 +1134,33 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
 
   const getOpenSlotsForDate = (date) => {
     const key = date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
-    if (bookingBusinessRecord?.id) return Array.isArray(remoteAvailability[key]) ? remoteAvailability[key] : [];
+    if (bookingBusinessRecord?.id && Array.isArray(remoteAvailability[key])) return remoteAvailability[key];
     const weekday = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"][date.getDay()];
+    // Keep the calendar usable while the remote availability request is loading
+    // or temporarily unavailable. The booking API still validates every slot.
+    if (bookingBusinessRecord?.id) {
+      const hours = getWeekdayOpeningHours(bookingBusinessRecord.openingHours || {}, weekday);
+      const ranges = getOpeningRanges(hours);
+      const service = (bookingBusinessRecord.serviceDetails || []).find((item) =>
+        String(item.name || item).toLocaleLowerCase() === String(bookingService).toLocaleLowerCase()
+      );
+      const duration = Math.max(15, Number(service?.duration) || 30);
+      const slots = [];
+      const now = new Date();
+      const toMinutes = (value) => {
+        const [hour, minute] = String(value).split(":").map(Number);
+        return hour * 60 + minute;
+      };
+      for (const [rangeStart, rangeEnd] of ranges) {
+        for (let minute = toMinutes(rangeStart); minute + duration <= toMinutes(rangeEnd); minute += 30) {
+          const time = String(Math.floor(minute / 60)).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0");
+          const start = new Date(date);
+          start.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
+          if (start > now) slots.push(time);
+        }
+      }
+      return slots;
+    }
     const hours = getBookingConfig().openingHours?.[weekday];
     if (!hours || (typeof hours === "string" && /κλειστ|closed/i.test(hours))) return [];
     const booked = readStorage(BOOKINGS_KEY, []);
