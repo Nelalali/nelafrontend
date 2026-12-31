@@ -292,6 +292,8 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
     description: "",
     services: "",
     employeeCount: "",
+    taxId: "",
+    staffNames: "",
     password: "",
     confirmPassword: "",
   });
@@ -623,6 +625,17 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       setError("Please complete the business name, owner name and category.");
       return;
     }
+    const taxId = business.taxId.replace(/\D/g, "");
+    const taxIdValid = (() => {
+      if (!/^\d{9}$/.test(taxId) || /^0+$/.test(taxId)) return false;
+      let sum = 0;
+      for (let i = 0; i < 8; i++) sum += Number(taxId[i]) * (2 ** (8 - i));
+      return (sum % 11) % 10 === Number(taxId[8]);
+    })();
+    if (!taxIdValid) {
+      setError("Please enter a valid 9-digit Greek VAT number (ΑΦΜ).");
+      return;
+    }
     if (!validEmail(email)) {
       setError("Please enter a valid business email.");
       return;
@@ -659,12 +672,16 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
           description: business.description.trim(),
           services: business.services,
           employeeCount: business.employeeCount.trim(),
+          taxId,
+          staffNames: business.staffNames.split(",").map((name) => name.trim()).filter(Boolean),
         }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         const messages = {
           EMAIL_ALREADY_REGISTERED: "This business email is already registered.",
+          TAX_ID_ALREADY_REGISTERED: "This ΑΦΜ is already registered to another business.",
+          INVALID_TAX_ID: "Please enter a valid 9-digit Greek VAT number (ΑΦΜ).",
           BUSINESS_CODES_EXHAUSTED: "NELA has reached its current business-code limit. Please contact support.",
           DATABASE_NOT_CONFIGURED: "Business registration is temporarily unavailable while NELA is being configured.",
         };
@@ -1895,6 +1912,15 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
               />
 
               <Field
+                label="Greek VAT Number (ΑΦΜ)"
+                name="taxId"
+                value={business.taxId}
+                onChange={(event) => setBusiness((previous) => ({ ...previous, taxId: event.target.value.replace(/\D/g, "").slice(0, 9) }))}
+                placeholder="9 digits"
+                type="text"
+              />
+
+              <Field
                 label="Business Category"
                 name="category"
                 value={business.category}
@@ -1973,6 +1999,15 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
                 value={business.employeeCount}
                 onChange={updateBusiness}
                 placeholder="Optional"
+                required={false}
+              />
+
+              <Field
+                label="Staff members (optional — separate names with commas)"
+                name="staffNames"
+                value={business.staffNames}
+                onChange={updateBusiness}
+                placeholder="e.g. George, Jenny"
                 required={false}
               />
 
