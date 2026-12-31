@@ -1265,8 +1265,10 @@ export default function LandingPage({ defaultMode = "home" } = {}) {
       const normalizedService = text.toLocaleLowerCase("el-GR");
       const matchedService = findMatchingBusinessService(selected.services, normalizedService);
       if (!matchedService) {
-        const choices = (selected.services || []).join(", ");
-        appendBookingAssistantMessage(text, "Η υπηρεσία δεν βρέθηκε ακριβώς στον κατάλογο της " + selected.businessName + ". " + (choices ? "Διαθέσιμες υπηρεσίες: " + choices + ". " : "") + "Ποια από αυτές θέλεις;");
+        const choices = (selected.services || []).filter(item => typeof item === "string" || item?.active !== false).map(item => typeof item === "string" ? item : item?.name).filter(Boolean).join(", ");
+        appendBookingAssistantMessage(text, choices
+          ? "Δεν κατάφερα να αντιστοιχίσω με σιγουριά αυτό που ζήτησες. Οι διαθέσιμες υπηρεσίες είναι: " + choices + ". Ποια προτιμάς;"
+          : "Η επιχείρηση δεν έχει καταχωρίσει ακόμη ενεργές υπηρεσίες για online κράτηση. Θα χρειαστεί να τις προσθέσει από τον επαγγελματικό λογαριασμό της.");
         setPendingBookingService(true);
         return;
       }
